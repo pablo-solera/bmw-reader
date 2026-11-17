@@ -5,7 +5,7 @@ import { createRedisTypekeyLocks } from "../infrastructure/redis/typekey-locks.j
 import { createRedisLabourStateStore } from "../infrastructure/redis/labour-state-store.js";
 import { createLabourRuntimeState } from "../infrastructure/redis/labour-runtime-state.js";
 import type { AppConfig } from "../config.js";
-import { assertWorkerAlive, workerHeartbeatKey, workerLockKey } from "../infrastructure/redis/worker-lock.js";
+import type { WorkerLock } from "@pablosla/core-reader/infrastructure/redis/worker-lock";
 import type { BmwClient, BmwClientOverrides } from "../infrastructure/bmw/client.js";
 import { createFetchTypekey } from "../application/use-cases/fetch-typekey.js";
 import type { BmwObjectStorage } from "../infrastructure/s3/object-storage.js";
@@ -39,12 +39,13 @@ export type JobsRuntimeDependencies = {
   createBmwClient(overrides?: BmwClientOverrides): BmwClient;
   availability: TypekeyAvailabilityService;
   logger: Logger;
+  workerLock: WorkerLock;
 };
 
 export type JobsRuntime = ReturnType<typeof createJobsRuntime>;
 
 export function createJobsRuntime(dependencies: JobsRuntimeDependencies) {
-const { settings: config, redis, objectStorage, progressStore, createBmwClient, availability, logger } = dependencies;
+const { settings: config, redis, objectStorage, progressStore, createBmwClient, availability, logger, workerLock } = dependencies;
 const connection = { connection: redis };
 const { client: labourQueue, port: queuePort } = createBullMqLabourQueue(redis);
 const bmwKey = createKeyspace("bmw-reader");
@@ -121,7 +122,7 @@ async function createLabourArchive(requestId: string) {
 }
 
 async function readyCheck() {
-  await assertWorkerAlive(redis);
+  await workerLock.assertAlive(redis);
 }
 
 async function cleanupCancelledLabour(requestId: string, input: LabourInput) {
@@ -247,7 +248,7 @@ async function resumeLabour(requestId: string, force = false, startupRecovery = 
     getState: state,
     updateState,
     getHeartbeatTtl: id => redis.pttl(jobHeartbeatKey(id)),
-    workerIsActive: async () => Boolean(await redis.get(workerLockKey)),
+    workerIsActive: async () => Boolean(await redis.get(workerLock.lockKey)),
     workerShuttingDown: () => workerShuttingDown,
     queue: queuePort,
     queueName: LABOUR_QUEUE_NAME,
@@ -288,7 +289,7 @@ let workerLivenessCache: { expiresAt: number; value: Awaited<ReturnType<typeof r
 let workerLivenessInFlight: Promise<Awaited<ReturnType<typeof readWorkerLiveness>>> | undefined;
 async function readWorkerLiveness() {
   const [heartbeat, ttl, queueCounts] = await Promise.all([
-    redis.get(workerHeartbeatKey), redis.pttl(workerHeartbeatKey),
+    redis.get(workerLock.heartbeatKey), redis.pttl(workerLock.heartbeatKey),
     labourQueue.getJobCounts("active", "waiting", "delayed", "failed", "completed"),
   ]);
   return { alive: ttl > 0, concurrency: JOB_CONCURRENCY, heartbeat: heartbeat ? new Date(Number(heartbeat)).toISOString() : null, ttlMs: ttl > 0 ? ttl : null, queue: LABOUR_QUEUE_NAME, queueCounts };

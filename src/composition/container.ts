@@ -16,12 +16,16 @@ import { createTypekeyAvailability } from "./typekey-availability.js";
 import { downloadLabourArtifactUseCase } from "../application/use-cases/download-labour-artifact.js";
 import { buildBmwOpenApi, docsHtml } from "../interfaces/http/openapi.js";
 import { RedisTypekeyProgressStore } from "../infrastructure/redis/typekey-progress-store.js";
+import { createWorkerLock } from "@pablosla/core-reader/infrastructure/redis/worker-lock";
 import { createJsonLogger } from "@pablosla/core-reader/shared/logger";
 import { UnavailableError } from "@pablosla/core-reader/domain/errors";
+
+export type BmwContainer = ReturnType<typeof createBmwContainer>;
 
 export function createBmwContainer(settings: AppConfig = loadConfig(process.env)) {
   const logger = createJsonLogger();
   const redis = createRedisClient(settings.REDIS_URL, { maxRetriesPerRequest: null });
+  const workerLock = createWorkerLock(redis, { namespace: "bmw-reader" });
   const rateLimiter = createBmwRateLimiter(redis, settings);
   const tokenProvider = createAccessTokenProvider(new AccessTokenPool(settings.BMW_API_TOKEN_POOL_SIZE, createTokenRequest(settings)));
   const objectStorage = createBmwObjectStorage(settings);
@@ -35,7 +39,7 @@ export function createBmwContainer(settings: AppConfig = loadConfig(process.env)
     rateLimiter,
   });
   const availability = createTypekeyAvailability({ redis, settings, createBmwClient });
-  const jobs = createJobsRuntime({ logger, settings, redis, objectStorage, progressStore, createBmwClient, availability });
+  const jobs = createJobsRuntime({ logger, workerLock, settings, redis, objectStorage, progressStore, createBmwClient, availability });
   const discoverModelOptions = async (query: TypeResearchQuery) => {
       let raw: unknown;
       try {
@@ -80,5 +84,5 @@ export function createBmwContainer(settings: AppConfig = loadConfig(process.env)
       return toBmwRequestState(value, objectStorage.objectKey, settings.S3_BUCKET, { worker, stalled });
     },
   });
-  return { config: settings, logger, redis, objectStorage, jobs, app, close: async () => { await jobs.labourQueue.close(); await redis.quit(); } };
+  return { config: settings, logger, workerLock, redis, objectStorage, jobs, app, close: async () => { await jobs.labourQueue.close(); await redis.quit(); } };
 }

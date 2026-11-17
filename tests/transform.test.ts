@@ -3,7 +3,6 @@ import { catalogItems, findAwSheetGroups, flatrateGroups } from "../src/applicat
 import { fetchAwSheetDetails, isUpstreamOutage } from "../src/application/use-cases/fetch-typekey.js";
 import { mapConcurrent } from "@pablosla/core-reader/shared/concurrency";
 import { normalizeTypeResearchResponse } from "../src/infrastructure/bmw/type-research.js";
-import { acquireWorkerLock, releaseWorkerLock, renewWorkerLock } from "../src/infrastructure/redis/worker-lock.js";
 import { AccessTokenPool, nextTokenIndex, tokenExpiresAt } from "../src/infrastructure/bmw/auth.js";
 import { BmwRequestCancelledError, sleepUntil, transientRetryDelay } from "../src/infrastructure/bmw/client.js";
 import { cancellationDecision } from "../src/domain/labour/policies.js";
@@ -225,24 +224,6 @@ describe("BMW extraction helpers", () => {
       return value;
     })).rejects.toThrow("429");
     expect(visited).toEqual([0, 1]);
-  });
-  test("worker singleton lock rejects duplicates, renews and releases only its owner", async () => {
-    let owner: string | null = null;
-    const fakeRedis = {
-      async eval(script: string, _keyCount: number, ...args: Array<string | number>) {
-        if (script.includes("'NX'")) { if (owner) return 0; owner = String(args[1]); return 1; }
-        if (script.includes("PEXPIRE")) return owner === args[_keyCount === 1 ? 1 : 2] ? 1 : 0;
-        if (owner === args[1]) { owner = null; return 1; }
-        return 0;
-      },
-    };
-    expect(await acquireWorkerLock(fakeRedis, "first")).toBe(true);
-    expect(await acquireWorkerLock(fakeRedis, "second")).toBe(false);
-    expect(await renewWorkerLock(fakeRedis, "first", 123)).toBe(true);
-    await releaseWorkerLock(fakeRedis, "second");
-    expect(owner as string | null).toBe("first");
-    await releaseWorkerLock(fakeRedis, "first");
-    expect(owner as string | null).toBeNull();
   });
   test("normalizes vehicle type-research responses without dropping the raw fields", () => {
     const raw = { availableFilters: { modelSeries: [{ searchTerm: "X'", displayTerm: "X'" }] }, typekeys: [{ typekey: "11EH", baseType: "11E", capacity: 2998 }], queryParameters: { filterByBrand: "BMW" }, futureField: true };
