@@ -33,6 +33,12 @@ export function createApp(dependencies: AppDependencies): Express {
     reader: "bmw",
     version: "1.0.0",
     manufacturers: ["BMW", "MINI"],
+    capabilities: {
+      labours: { create: true, list: true, cancel: true, resume: true, download: true },
+      parts: { create: false, list: false, cancel: false, resume: false, download: false },
+      models: { options: true, availability: true },
+      archive: { labours: true },
+    },
     handlers: {
       labours: {
         create: async (body: CreateRequest) => {
