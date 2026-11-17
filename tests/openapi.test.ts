@@ -11,6 +11,8 @@ describe("BMW Reader API v1", () => {
     expect(paths["/v1/labours"]?.post).toBeDefined();
     expect(paths["/v1/labours/{requestId}/download"]?.get).toBeDefined();
     expect(paths["/v1/parts"]?.post).toBeDefined();
+    expect(paths["/v1/labours/{requestId}/archive.zip"]?.get).toBeDefined();
+    expect(paths["/v1/models/availability"]?.get).toBeDefined();
     expect(paths["/v1/metrics/throughput"]).toBeUndefined();
     expect(paths["/labours"]).toBeUndefined();
     expect(paths["/models/options"]).toBeUndefined();

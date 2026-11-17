@@ -42,7 +42,7 @@ describe("BMW v1 HTTP contract", () => {
     await withServer(async baseUrl => {
       const info = await fetch(`${baseUrl}/v1/info`);
       expect(info.status).toBe(200);
-      expect(await info.json()).toMatchObject({ reader: "bmw", contractVersion: "1.0.0", capabilities: { labours: { download: true }, parts: { create: false } } });
+      expect(await info.json()).toMatchObject({ reader: "bmw", contractVersion: "1.0.0", capabilities: { labours: { download: true }, parts: { create: false }, models: { options: true, availability: true }, archive: { labours: true } } });
       expect((await fetch(`${baseUrl}/health`)).status).toBe(200);
       expect((await fetch(`${baseUrl}/labours`)).status).toBe(404);
       expect(await (await fetch(`${baseUrl}/labours`)).json()).toMatchObject({ error: { code: "NOT_FOUND" } });

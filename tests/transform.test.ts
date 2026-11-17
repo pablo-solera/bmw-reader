@@ -3,18 +3,16 @@ import { catalogItems, findAwSheetGroups, flatrateGroups } from "../src/applicat
 import { fetchAwSheetDetails, isUpstreamOutage } from "../src/application/use-cases/fetch-typekey.js";
 import { mapConcurrent } from "@pablosla/core-reader/shared/concurrency";
 import { normalizeTypeResearchResponse } from "../src/infrastructure/bmw/type-research.js";
-import { acquireWorkerLock, releaseWorkerLock, renewWorkerLock } from "../src/infrastructure/redis/worker-lock.js";
-import { AccessTokenPool, nextTokenIndex, tokenExpiresAt } from "../src/infrastructure/bmw/auth.js";
+import { AccessTokenPool, nextTokenIndex, tokenExpiresAt } from "@pablosla/core-reader/infrastructure/auth/token-pool";
 import { BmwRequestCancelledError, sleepUntil, transientRetryDelay } from "../src/infrastructure/bmw/client.js";
 import { cancellationDecision } from "../src/domain/labour/policies.js";
 import { summarizeLabourList } from "../src/application/use-cases/list-labours.js";
 import { incompleteTypekeysForCleanup, typekeyPathForJob, relativeTypekeyPath } from "../src/application/typekey-path.js";
-import { parseLabourCursor as listCursorOffset, labourNextCursor as listNextCursor } from "../src/domain/labour/cursor.js";
+import { parseRequestCursor as listCursorOffset, requestNextCursor as listNextCursor } from "@pablosla/core-reader/domain/cursor";
 import { createLabourTypekeyJobId as extractionJobId } from "../src/domain/labour/labour-job-id.js";
-import { completedJobEvent, failedJobEvent } from "../src/application/worker-events.js";
 import { createRedisTypekeyLocks, type TypekeyLockRedis } from "../src/infrastructure/redis/typekey-locks.js";
 import { RedisTypekeyProgressStore, type TypekeyProgressRedis } from "../src/infrastructure/redis/typekey-progress-store.js";
-import { addCompletedRequest } from "../src/domain/labour/typekey-completion.js";
+import { addCompletedRequest, buildTypekeyManifest, manifestRequests } from "../src/domain/labour/typekey-completion.js";
 import { createBmwObjectStorage } from "../src/infrastructure/s3/object-storage.js";
 import { loadConfig } from "../src/config.js";
 import { normalizeModelSeries, resolveModelSeries } from "../src/domain/labour/series.js";
@@ -22,7 +20,6 @@ import { S3Store, type S3Adapter } from "@pablosla/core-reader/infrastructure/s3
 import { RedisStateStore } from "@pablosla/core-reader/infrastructure/redis/state-store";
 import { exponentialRetryDelay, retryAfterMilliseconds } from "@pablosla/core-reader/shared/retry";
 import { createKeyspace } from "@pablosla/core-reader/infrastructure/redis/keyspace";
-import { UnrecoverableError } from "bullmq";
 
 describe("BMW extraction helpers", () => {
   test("recognizes consecutive upstream failures", async () => {
@@ -63,14 +60,6 @@ describe("BMW extraction helpers", () => {
   test("uses unique execution-scoped IDs when resuming a typekey job", () => {
     expect(extractionJobId("request", "run-one", 0)).not.toBe(extractionJobId("request", "run-two", 0));
     expect(extractionJobId("request", "run-one", 0)).toBe("request--run-one--0");
-  });
-  test("labels the BullMQ completed event separately from full extraction completion", () => {
-    expect(completedJobEvent("request", "21EJ", { kind: "typekey" })).toEqual({ event: "extraction_job_completed", requestId: "request", typekey: "21EJ", result: { kind: "typekey" } });
-  });
-  test("marks BullMQ unrecoverable failures as final in worker logs", () => {
-    const job = { data: { requestId: "request", index: 0, input: { typekeys: [{ typekey: "21EJ" }] } }, attemptsMade: 1, opts: { attempts: 2 } };
-    expect(failedJobEvent(job, new UnrecoverableError("permanent"), error => error instanceof UnrecoverableError)).toMatchObject({ event: "extraction_failed", requestId: "request", typekey: "21EJ", willRetry: false });
-    expect(failedJobEvent(job, new Error("temporary"), error => error instanceof UnrecoverableError)).toMatchObject({ event: "extraction_attempt_failed", willRetry: true });
   });
   test("releases the single-hash typekey lock instead of hashing the hash again", async () => {
     const calls: Array<{ script: string; args: Array<string | number> }> = [];
@@ -118,12 +107,12 @@ describe("BMW extraction helpers", () => {
     expect(typekeyPathForJob(input, 0)).toBe("BMW/BMW/labour/4/G26/20260928/11HC");
   });
   test("typekey completion requests are deduplicated by request ID", () => {
-    const marker = { schemaVersion: 1 as const, path: "BMW/BMW/labour/7/G/20260928/21EJ", group: "BMW", manufacturer: "BMW", series: "7", model: "X", family: "G", typekey: "21EJ", date: "20260928", hgs: 1, awSheetOIDs: 1, inklusivPositionenFiles: 1, umfasstTexteFiles: 0, startedAt: "start", completedAt: "done", durationMs: 10, language: "en-GB", requestId: "request-1", axCode: "A", edition: "20260928", requests: [] };
+    const marker = buildTypekeyManifest({ manufacturer: "BMW", group: "BMW", path: "BMW/BMW/labour/7/G/20260928/21EJ", series: "7", model: "X", family: "G", typekey: "21EJ", date: "20260928", hgs: 1, awSheetOIDs: 1, inklusivPositionenFiles: 1, umfasstTexteFiles: 0, startedAt: "2026-09-28T00:00:00.000Z", completedAt: "2026-09-28T00:00:10.000Z", language: "en-GB", requestId: "request-1", axCode: "A", edition: "20260928", requests: [], files: [] });
     const first = addCompletedRequest(marker, { requestId: "request-1", axCode: "A", edition: "20260928", at: "done", reused: false });
     const duplicate = addCompletedRequest(first, { requestId: "request-1", axCode: "A", edition: "20260928", at: "later", reused: true });
     const second = addCompletedRequest(duplicate, { requestId: "request-2", axCode: "B", edition: "20261001", at: "later", reused: true });
-    expect(second.requests).toHaveLength(2);
-    expect(second.requests[1]?.reused).toBe(true);
+    expect(manifestRequests(second)).toHaveLength(2);
+    expect(manifestRequests(second)[1]?.reused).toBe(true);
   });
   test("stores, resumes, de-duplicates and clears OID progress in Redis", async () => {
     const sets = new Map<string, Set<string>>();
@@ -225,24 +214,6 @@ describe("BMW extraction helpers", () => {
       return value;
     })).rejects.toThrow("429");
     expect(visited).toEqual([0, 1]);
-  });
-  test("worker singleton lock rejects duplicates, renews and releases only its owner", async () => {
-    let owner: string | null = null;
-    const fakeRedis = {
-      async eval(script: string, _keyCount: number, ...args: Array<string | number>) {
-        if (script.includes("'NX'")) { if (owner) return 0; owner = String(args[1]); return 1; }
-        if (script.includes("PEXPIRE")) return owner === args[_keyCount === 1 ? 1 : 2] ? 1 : 0;
-        if (owner === args[1]) { owner = null; return 1; }
-        return 0;
-      },
-    };
-    expect(await acquireWorkerLock(fakeRedis, "first")).toBe(true);
-    expect(await acquireWorkerLock(fakeRedis, "second")).toBe(false);
-    expect(await renewWorkerLock(fakeRedis, "first", 123)).toBe(true);
-    await releaseWorkerLock(fakeRedis, "second");
-    expect(owner as string | null).toBe("first");
-    await releaseWorkerLock(fakeRedis, "first");
-    expect(owner as string | null).toBeNull();
   });
   test("normalizes vehicle type-research responses without dropping the raw fields", () => {
     const raw = { availableFilters: { modelSeries: [{ searchTerm: "X'", displayTerm: "X'" }] }, typekeys: [{ typekey: "11EH", baseType: "11E", capacity: 2998 }], queryParameters: { filterByBrand: "BMW" }, futureField: true };

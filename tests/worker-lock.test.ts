@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { createServer } from "node:http";
 import express from "express";
 import { createSystemRouter } from "@pablosla/core-reader/interfaces/http/express/system-router";
-import { assertWorkerAlive, clearWorkerHeartbeat, workerHeartbeatKey, workerLockKey } from "../src/infrastructure/redis/worker-lock.js";
+import { createWorkerLock } from "@pablosla/core-reader/infrastructure/redis/worker-lock";
+
+const workerLock = createWorkerLock({ eval: async () => 0, set: async () => "OK" } as never, { namespace: "bmw-reader" });
+const assertWorkerAlive = workerLock.assertAlive;
 
 const docs = "<!doctype html><html><body>docs</body></html>";
 
@@ -26,18 +29,6 @@ describe("BMW worker readiness", () => {
 
   test("accepts an unexpired worker heartbeat", async () => {
     await expect(assertWorkerAlive({ pttl: async () => 15_000 })).resolves.toBeUndefined();
-  });
-
-  test("clears the heartbeat only when this worker still owns the singleton lock", async () => {
-    const evalMock = async (script: string, keyCount: number, ...args: Array<string | number>) => {
-      expect(script).toContain("redis.call('GET', KEYS[1]) == ARGV[1]");
-      expect(script).toContain("redis.call('DEL', KEYS[2])");
-      expect(keyCount).toBe(2);
-      expect(args).toEqual([workerLockKey, workerHeartbeatKey, "worker-token"]);
-      return 1;
-    };
-
-    await expect(clearWorkerHeartbeat({ eval: evalMock }, "worker-token")).resolves.toBe(true);
   });
 
   test("returns 503 and marks worker as error without a heartbeat", async () => {

@@ -3,9 +3,10 @@ import { NotFoundError, NotReadyError } from "@pablosla/core-reader/domain/error
 import { randomUUID } from "node:crypto";
 import { createRedisTypekeyLocks } from "../infrastructure/redis/typekey-locks.js";
 import { createRedisLabourStateStore } from "../infrastructure/redis/labour-state-store.js";
-import { createLabourRuntimeState } from "../infrastructure/redis/labour-runtime-state.js";
+import { createPausedJobs } from "../infrastructure/redis/labour-runtime-state.js";
+import { createCancellationFlags, createRunHeartbeat } from "@pablosla/core-reader/infrastructure/redis/run-state";
 import type { AppConfig } from "../config.js";
-import { assertWorkerAlive, workerHeartbeatKey, workerLockKey } from "../infrastructure/redis/worker-lock.js";
+import type { WorkerLock } from "@pablosla/core-reader/infrastructure/redis/worker-lock";
 import type { BmwClient, BmwClientOverrides } from "../infrastructure/bmw/client.js";
 import { createFetchTypekey } from "../application/use-cases/fetch-typekey.js";
 import type { BmwObjectStorage } from "../infrastructure/s3/object-storage.js";
@@ -24,7 +25,7 @@ import { createBullMqWorker } from "@pablosla/core-reader/infrastructure/bullmq/
 import type { Logger } from "@pablosla/core-reader/application/ports/runtime";
 import type { LabourInput, LabourListFilters, LabourListItem } from "../domain/labour/types.js";
 import { typekeyPathForJob } from "../application/typekey-path.js";
-import { createLabourArchiveStream } from "../infrastructure/s3/labour-archive.js";
+import { createArchiveStream } from "@pablosla/core-reader/infrastructure/s3/archive";
 import { isQueueJobPending } from "../application/ports/labour-queue.js";
 import { LABOUR_QUEUE_NAME } from "../infrastructure/bullmq/labour-queue-policy.js";
 import { createBullMqLabourQueue } from "../infrastructure/bullmq/labour-queue.js";
@@ -38,12 +39,14 @@ export type JobsRuntimeDependencies = {
   progressStore: TypekeyProgressStore;
   createBmwClient(overrides?: BmwClientOverrides): BmwClient;
   availability: TypekeyAvailabilityService;
+  logger: Logger;
+  workerLock: WorkerLock;
 };
 
 export type JobsRuntime = ReturnType<typeof createJobsRuntime>;
 
 export function createJobsRuntime(dependencies: JobsRuntimeDependencies) {
-const { settings: config, redis, objectStorage, progressStore, createBmwClient, availability } = dependencies;
+const { settings: config, redis, objectStorage, progressStore, createBmwClient, availability, logger, workerLock } = dependencies;
 const connection = { connection: redis };
 const { client: labourQueue, port: queuePort } = createBullMqLabourQueue(redis);
 const bmwKey = createKeyspace("bmw-reader");
@@ -57,12 +60,13 @@ const fetchTypekey = createFetchTypekey({ ...objectStorage, progressStore, setti
 let workerShuttingDown = false;
 let activeWorker: Worker | undefined;
 const activeCancellation = new Map<string, AbortController>();
-const { pausedJobs, cancellationFlags, heartbeatKey: jobHeartbeatKey, cancellationKey } = createLabourRuntimeState(redis, config.STATE_TTL_SECONDS, activeCancellation);
-const logger: Logger = {
-  info: (event: string, data: Record<string, unknown> = {}) => console.info(JSON.stringify({ event, ...data })),
-  warn: (event: string, data: Record<string, unknown> = {}) => console.warn(JSON.stringify({ event, ...data })),
-  error: (event: string, data: Record<string, unknown> = {}) => console.error(JSON.stringify({ event, ...data })),
+const pausedJobs = createPausedJobs(redis, config.STATE_TTL_SECONDS);
+const coreCancellationFlags = createCancellationFlags(redis, { namespace: "bmw-reader", ttlSeconds: config.STATE_TTL_SECONDS, scope: "labour" });
+const cancellationFlags = {
+  ...coreCancellationFlags,
+  clear: async (requestId: string) => { await coreCancellationFlags.clear(requestId); activeCancellation.delete(requestId); },
 };
+const runHeartbeat = createRunHeartbeat(redis, { namespace: "bmw-reader", scope: "labour" });
 function setWorkerShuttingDown(value: boolean) {
   workerShuttingDown = value;
   if (value) void activeWorker?.pause(true);
@@ -119,13 +123,13 @@ async function createLabourArchive(requestId: string) {
     const path = typekeyPathForJob(labourInput, index);
     return path ? [objectStorage.objectKey(...path.split("/"))] : [];
   });
-  const archive = await createLabourArchiveStream(objectStorage, paths, config.S3_PREFIX);
+  const archive = await createArchiveStream(objectStorage, paths, config.S3_PREFIX);
   if (!archive) throw new NotReadyError("Labour extraction has no downloadable artifacts", { requestId });
   return archive;
 }
 
 async function readyCheck() {
-  await assertWorkerAlive(redis);
+  await workerLock.assertAlive(redis);
 }
 
 async function cleanupCancelledLabour(requestId: string, input: LabourInput) {
@@ -144,7 +148,7 @@ async function cleanupCancelledLabour(requestId: string, input: LabourInput) {
       warn: (event, details) => logger.error(event, details),
     });
   } finally {
-    await redis.del(cancellationKey(requestId));
+    await coreCancellationFlags.clear(requestId);
   }
 }
 
@@ -220,7 +224,7 @@ async function finishLabour(requestId: string, input: LabourInput, summaries: No
 }
 
 const processLabourTypekey = createLabourTypekeyProcessor({
-  redis,
+  heartbeat: runHeartbeat,
   config,
   createBmwClient,
   catalogCache: availability.cache,
@@ -250,8 +254,8 @@ async function resumeLabour(requestId: string, force = false, startupRecovery = 
   return resumeLabourUseCase(requestId, {
     getState: state,
     updateState,
-    getHeartbeatTtl: id => redis.pttl(jobHeartbeatKey(id)),
-    workerIsActive: async () => Boolean(await redis.get(workerLockKey)),
+    isHeartbeatAlive: runHeartbeat.isAlive,
+    workerIsActive: async () => Boolean(await redis.get(workerLock.lockKey)),
     workerShuttingDown: () => workerShuttingDown,
     queue: queuePort,
     queueName: LABOUR_QUEUE_NAME,
@@ -292,7 +296,7 @@ let workerLivenessCache: { expiresAt: number; value: Awaited<ReturnType<typeof r
 let workerLivenessInFlight: Promise<Awaited<ReturnType<typeof readWorkerLiveness>>> | undefined;
 async function readWorkerLiveness() {
   const [heartbeat, ttl, queueCounts] = await Promise.all([
-    redis.get(workerHeartbeatKey), redis.pttl(workerHeartbeatKey),
+    redis.get(workerLock.heartbeatKey), redis.pttl(workerLock.heartbeatKey),
     labourQueue.getJobCounts("active", "waiting", "delayed", "failed", "completed"),
   ]);
   return { alive: ttl > 0, concurrency: JOB_CONCURRENCY, heartbeat: heartbeat ? new Date(Number(heartbeat)).toISOString() : null, ttlMs: ttl > 0 ? ttl : null, queue: LABOUR_QUEUE_NAME, queueCounts };
@@ -315,7 +319,7 @@ async function workerLiveness() {
 async function isLabourStalled(requestId: string, currentState?: LabourState) {
   const current = currentState ?? await state(requestId);
   if (!current || current.status === "cancelled" || current.status === "cancelling" || !["running", "queued", "rate_limited"].includes(current.status)) return false;
-  if (await redis.pttl(jobHeartbeatKey(requestId)) > 0) return false;
+  if (await runHeartbeat.isAlive(requestId)) return false;
   const job = current.queueJobId ? await queuePort.getJob(current.queueJobId) : null;
   if (!job) return true;
   return !isQueueJobPending(await job.getState());

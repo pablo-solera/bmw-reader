@@ -11,7 +11,7 @@ El servicio es un reader de extracción. Descubre filtros/modelos, valida y enco
 | Runtime y gestor | Bun 1.4.x | Ejecuta API, worker, tests y scripts. |
 | Lenguaje | TypeScript strict, ESM / NodeNext | Código tipado; imports relativos con sufijo `.js`. |
 | HTTP | Express 5 | Rutas de sistema y API v1. |
-| Contrato y OpenAPI | `@pablosla/core-reader` local + Zod 4 | Esquemas v1, manejo de errores, routers, OpenAPI y helpers compartidos. |
+| Contrato y OpenAPI | `@pablosla/core-reader` 0.6.0 + Zod 4 | Esquemas v1, manejo de errores, routers, OpenAPI y helpers compartidos. |
 | Trabajo asíncrono | BullMQ 6 | Cola Redis `bmw-labour-typekeys`; un job por typekey. |
 | Estado/coord. | Redis + ioredis 6 | Estado de solicitudes, indexación, locks, progress y rate limiter Lua. |
 | Validación | Zod | Variables de entorno, selección BMW y parámetros de discovery. |

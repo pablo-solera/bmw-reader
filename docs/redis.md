@@ -8,11 +8,10 @@ Las claves del reader usan namespace `bmw-reader`; BullMQ usa `bull:bmw-labour-t
 | `bmw-reader:labours:index` | Sorted set, PEXPIRE asociado | Índice por timestamp de creación para listar y recuperar solicitudes. |
 | `bmw-reader:labours:index:ready` | String, PEXPIRE estado | Señala que poda inicial del índice ya ocurrió. |
 | `bmw-reader:labours:index:ready:lock` | String token, PX 30 s | Exclusión durante inicialización del índice. |
-| `bmw-reader:labour:{id}:cancellation-requested` | String flag, EX TTL estado | Solicitud de cancelación consultada por el worker. |
+| `bmw-reader:labour:{id}:cancel` | String flag, EX TTL estado | Solicitud de cancelación consultada por el worker. |
 | `bmw-reader:labour:{id}:heartbeat` | String runId, PX 30 s | Liveness del labour; worker renueva cada 5 s. |
 | `bmw-reader:labour:{id}:cancel-cleanup-lock` | String token, PX 15 min | Evita dos limpiezas simultáneas. |
 | `bmw-reader:labours:paused` | Set, expiración asociada a actividad | Solicitudes que deben reanudarse tras pausa/apagado. |
-| `bmw-reader:labours:cancelling` | Set, EX TTL estado | Solicitudes cancelándose para recovery. |
 | `bmw-reader:typekey-lock:{sha256}` | String owner, EX TTL estado | Lock de un path S3 por solicitud. |
 | `bmw-reader:typekey-lock-owners:{requestId}` | Set hashes, EX TTL estado | Índice inverso de locks que posee una solicitud. |
 | `bmw-reader:typekey-progress:{sha256}:completed` | Set OIDs, EX TTL deslizante | Checkpoints idempotentes de OIDs completos. |

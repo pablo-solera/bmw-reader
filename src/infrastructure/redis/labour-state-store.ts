@@ -1,14 +1,14 @@
 import type { Redis } from "ioredis";
 import { RedisStateStore } from "@pablosla/core-reader/infrastructure/redis/state-store";
 import { createKeyspace } from "@pablosla/core-reader/infrastructure/redis/keyspace";
-import { createRedisLabourIndex } from "./labour-index.js";
+import { createRedisRequestIndex } from "@pablosla/core-reader/infrastructure/redis/request-index";
 import type { LabourState } from "../../domain/labour/labour-state.js";
 
 export function createRedisLabourStateStore(redis: Redis, ttlSeconds: number) {
   const labourKey = createKeyspace("bmw-reader");
   const key = (requestId: string) => labourKey("labour", requestId);
   const store = new RedisStateStore<LabourState>(redis, key, ttlSeconds);
-  const index = createRedisLabourIndex(redis, { ttlMs: ttlSeconds * 1000, stateKey: key });
+  const index = createRedisRequestIndex(redis, { namespace: "bmw-reader", ttlMs: ttlSeconds * 1000, stateKey: key });
 
   return {
     key,
