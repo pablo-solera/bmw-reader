@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, spyOn } from "bun:test";
-import { BmwTokenError } from "../src/infrastructure/bmw/auth.js";
+import { TokenError } from "@pablosla/core-reader/infrastructure/auth/token-pool";
 import { BmwClient, type BmwClientOptions } from "../src/infrastructure/bmw/client.js";
 import { createFetchTypekey, flatRateFetchConcurrency, type FetchTypekeyServices } from "../src/application/use-cases/fetch-typekey.js";
 import { createBmwRateLimiter } from "../src/infrastructure/bmw/rate-limit.js";
@@ -47,7 +47,7 @@ describe("BMW HTTP client and shared limiter", () => {
     let calls = 0;
     spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify([{ number: "001" }]), { status: 200 }));
     const result = await client({ retryWindowMs: "60000", getAccessToken: async () => {
-      if (++calls < 3) throw new BmwTokenError("BMW token endpoint returned HTTP 503: unavailable", 503);
+      if (++calls < 3) throw new TokenError("BMW token endpoint returned HTTP 503: unavailable", 503);
       return "token-one";
     } }).catalog("11EH");
     expect(result).toEqual([{ number: "001" }]);
@@ -56,9 +56,9 @@ describe("BMW HTTP client and shared limiter", () => {
 
   test("does not retry rejected credentials and reports an exhausted window for a token outage", async () => {
     let calls = 0;
-    await expect(client({ getAccessToken: async () => { calls++; throw new BmwTokenError("BMW token endpoint returned HTTP 401: invalid_client", 401); } }).catalog("11EH")).rejects.toMatchObject({ name: "BmwTokenError", status: 401 });
+    await expect(client({ getAccessToken: async () => { calls++; throw new TokenError("BMW token endpoint returned HTTP 401: invalid_client", 401); } }).catalog("11EH")).rejects.toMatchObject({ name: "TokenError", status: 401 });
     expect(calls).toBe(1);
-    await expect(client({ getAccessToken: async () => { throw new BmwTokenError("BMW token request failed: network", undefined); } }).catalog("11EH")).rejects.toMatchObject({ retryWindowExhausted: true });
+    await expect(client({ getAccessToken: async () => { throw new TokenError("BMW token request failed: network", undefined); } }).catalog("11EH")).rejects.toMatchObject({ retryWindowExhausted: true });
   });
 
   test("renews once after 401 and retries with the refreshed token", async () => {

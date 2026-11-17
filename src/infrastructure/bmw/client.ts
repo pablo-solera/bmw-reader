@@ -1,5 +1,5 @@
 import { requireBmwCredentials, type AppConfig } from "../../config.js";
-import { BmwTokenError, type createAccessTokenProvider } from "./auth.js";
+import { TokenError, type createAccessTokenProvider } from "@pablosla/core-reader/infrastructure/auth/token-pool";
 import { TYPEKEY_UNAVAILABLE_CODE, TypekeyUnavailableError } from "../../domain/labour/errors.js";
 import { exponentialRetryDelay, retryAfterMilliseconds, sleepWithSignal } from "@pablosla/core-reader/shared/retry";
 
@@ -84,7 +84,7 @@ export class BmwClient {
       } catch (error) {
         if (this.cancelSignal?.aborted) throw new BmwRequestCancelledError();
         // Wrong credentials will not fix themselves; a network or server-side token failure is retried like any other transient error.
-        if (!(error instanceof BmwTokenError) || !error.transient) throw error;
+        if (!(error instanceof TokenError) || !error.transient) throw error;
         transientStartedAt ??= Date.now();
         const delay = transientRetryDelay(Date.now() - transientStartedAt, attempt, this.settings.BMW_5XX_RETRY_WINDOW_MS, 0, Math.random() * 1000);
         if (delay === null) throw new BmwApiError(`BMW token request failed after retry window: ${error.message}`, 502, true);

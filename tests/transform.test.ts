@@ -3,7 +3,7 @@ import { catalogItems, findAwSheetGroups, flatrateGroups } from "../src/applicat
 import { fetchAwSheetDetails, isUpstreamOutage } from "../src/application/use-cases/fetch-typekey.js";
 import { mapConcurrent } from "@pablosla/core-reader/shared/concurrency";
 import { normalizeTypeResearchResponse } from "../src/infrastructure/bmw/type-research.js";
-import { AccessTokenPool, nextTokenIndex, tokenExpiresAt } from "../src/infrastructure/bmw/auth.js";
+import { AccessTokenPool, nextTokenIndex, tokenExpiresAt } from "@pablosla/core-reader/infrastructure/auth/token-pool";
 import { BmwRequestCancelledError, sleepUntil, transientRetryDelay } from "../src/infrastructure/bmw/client.js";
 import { cancellationDecision } from "../src/domain/labour/policies.js";
 import { summarizeLabourList } from "../src/application/use-cases/list-labours.js";
