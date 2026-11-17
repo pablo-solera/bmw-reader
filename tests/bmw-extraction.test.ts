@@ -6,6 +6,7 @@ import { createBmwRateLimiter } from "../src/infrastructure/bmw/rate-limit.js";
 import { loadConfig } from "../src/config.js";
 import type { TypekeyProgressStore } from "../src/application/ports/typekey-progress-store.js";
 import type { TypekeyExtractionInput } from "../src/domain/labour/labour-state.js";
+import { parseExtractionManifest } from "@pablosla/core-reader/contract/manifest";
 import { mapConcurrent } from "@pablosla/core-reader/shared/concurrency";
 
 const originalFetch = globalThis.fetch;
@@ -174,6 +175,7 @@ describe("fetchTypekey pipeline", () => {
       putJson: async (key, value) => { objects.set(key, value); writes.push({ kind: "json", key }); },
       putJsonCompact: async (key, value) => { objects.set(key, value); writes.push({ kind: "marker", key }); },
       getJsonIfExists: async <T>(key: string) => objects.get(key) as T | undefined,
+      listObjects: async prefix => [...objects.keys()].filter(key => key.startsWith(prefix)),
       deletePrefix: async () => { deletedPrefixes++; return 0; },
     };
     const calls: string[] = [];
@@ -196,6 +198,21 @@ describe("fetchTypekey pipeline", () => {
     expect(cleared).toBe(true);
     expect(objects.has("BMW/BMW/labour/7/G70/20261009/11EH/001/OID-1_inklusivpositionen.json")).toBe(true);
     expect(objects.has("BMW/BMW/labour/7/G70/20261009/11EH/001/OID-1_umfassttexte.json")).toBe(true);
+    const parsed = parseExtractionManifest(objects.get("BMW/BMW/labour/7/G70/20261009/11EH/11EH_completed.json"));
+    expect(parsed.ok && parsed.version).toBe(2);
+    if (!parsed.ok || parsed.version !== 2) throw new Error("expected a manifest v2");
+    expect(parsed.manifest).toMatchObject({
+      schemaVersion: 2, manufacturer: "BMW", resource: "labour", unit: "11EH", path: "BMW/BMW/labour/7/G70/20261009/11EH", date: "20261009", requestId: "request-1", language: "en-GB", dataVersion: null,
+      counts: { hgs: 1, awSheetOIDs: 1, inklusivPositionenFiles: 1, umfasstTexteFiles: 1, files: 5 },
+      details: { group: "BMW", series: "7", family: "G70", model: "", typekey: "11EH", hgs: 1, awSheetOIDs: 1, requests: [{ requestId: "request-1", reused: false }] },
+    });
+    expect(parsed.manifest.files).toEqual([
+      { name: "001/11EH_001.json", role: "hg", unit: "001" },
+      { name: "001/OID-1_inklusivpositionen.json", role: "inklusivPositionen", unit: "OID-1" },
+      { name: "001/OID-1_umfassttexte.json", role: "umfasstTexte", unit: "OID-1" },
+      { name: "11EH_awSheetOIDsAndGroups.json", role: "awSheetOIDsAndGroups" },
+      { name: "11EH_catalog.json", role: "catalog" },
+    ]);
     expect(objects.get("BMW/BMW/labour/7/G70/20261009/11EH/11EH_catalog.json")).toEqual([{ id: "catalog-1", number: "001", text: "Engine", displayType: "Sedan", catalogPaths: ["path-one", "path-two"] }]);
 
     objects.delete("BMW/BMW/labour/7/G70/20261009/11EH/11EH_completed.json");
@@ -227,5 +244,54 @@ describe("fetchTypekey pipeline", () => {
     await expect(createFetchTypekey(services)({ client: fakeClient, input, typekey: "11EH", requestId: "request-same", date: new Date("2026-10-09T00:00:00.000Z") })).rejects.toThrow("same request remains cancelled");
     expect(deletedPrefixes).toBe(deletesBeforeRejectedRetry);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("typekey completion marker reuse", () => {
+  const root = "BMW/BMW/labour/7/G70/20261009/11EH";
+  const markerKey = `${root}/11EH_completed.json`;
+  const input: TypekeyExtractionInput = { manufacturer: "BMW", series: "7'", family: "G70", edition: "20261009" };
+  const v1Marker = {
+    schemaVersion: 1, path: root, group: "BMW", manufacturer: "BMW", series: "7", model: "", family: "G70", typekey: "11EH", date: "20261009", hgs: 2, awSheetOIDs: 3,
+    inklusivPositionenFiles: 1, umfasstTexteFiles: 1, startedAt: "2026-10-09T00:00:00.000Z", completedAt: "2026-10-09T00:01:00.000Z", durationMs: 60000, language: "en-GB",
+    requestId: "request-1", axCode: null, edition: null, requests: [{ requestId: "request-1", axCode: null, edition: null, at: "2026-10-09T00:01:00.000Z", reused: false }],
+  };
+
+  function setup(marker: unknown) {
+    const objects = new Map<string, unknown>([[markerKey, marker], [`${root}/11EH_catalog.json`, []], [`${root}/001/11EH_001.json`, {}]]);
+    const cleared: string[] = [];
+    const progressStore = { clear: async (path: string) => { cleared.push(path); } } as unknown as TypekeyProgressStore;
+    const services: FetchTypekeyServices = {
+      settings: loadConfig({}), progressStore,
+      objectKey: (...parts) => parts.join("/"),
+      putJson: async (key, value) => { objects.set(key, value); },
+      putJsonCompact: async (key, value) => { objects.set(key, value); },
+      getJsonIfExists: async <T>(key: string) => objects.get(key) as T | undefined,
+      listObjects: async prefix => [...objects.keys()].filter(key => key.startsWith(prefix)),
+      deletePrefix: async () => 0,
+    };
+    return { objects, cleared, services };
+  }
+  const run = (services: FetchTypekeyServices, requestId: string) => createFetchTypekey(services)({ client: {} as never, input, typekey: "11EH", requestId, date: new Date("2026-10-09T00:00:00.000Z") });
+
+  test("reuses a version 1 marker and upgrades it to version 2 keeping its counts and requests", async () => {
+    const { objects, cleared, services } = setup(v1Marker);
+    expect(await run(services, "request-2")).toMatchObject({ hgs: 2, awSheetOIDs: 3, completedAwSheetOIDs: 3, remainingAwSheetOIDs: 0 });
+    const parsed = parseExtractionManifest(objects.get(markerKey));
+    expect(parsed.ok && parsed.version).toBe(2);
+    if (!parsed.ok || parsed.version !== 2) throw new Error("expected a manifest v2");
+    expect(parsed.manifest).toMatchObject({ requestId: "request-1", startedAt: "2026-10-09T00:00:00.000Z", completedAt: "2026-10-09T00:01:00.000Z", durationMs: 60000 });
+    expect((parsed.manifest.details as { requests: Array<{ requestId: string; reused: boolean }> }).requests.map(item => [item.requestId, item.reused])).toEqual([["request-1", false], ["request-2", true]]);
+    expect(parsed.manifest.files.map(file => file.role)).toEqual(["hg", "catalog"]);
+    expect(cleared).toEqual([root]);
+  });
+
+  test("reuses a version 2 marker without rewriting it for a request it already lists", async () => {
+    const first = setup(v1Marker);
+    await run(first.services, "request-2");
+    const upgraded = first.objects.get(markerKey);
+    const { objects, services } = setup(upgraded);
+    await run(services, "request-2");
+    expect(objects.get(markerKey)).toBe(upgraded);
   });
 });

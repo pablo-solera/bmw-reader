@@ -13,7 +13,7 @@ import { createLabourTypekeyJobId as extractionJobId } from "../src/domain/labou
 import { completedJobEvent, failedJobEvent } from "../src/application/worker-events.js";
 import { createRedisTypekeyLocks, type TypekeyLockRedis } from "../src/infrastructure/redis/typekey-locks.js";
 import { RedisTypekeyProgressStore, type TypekeyProgressRedis } from "../src/infrastructure/redis/typekey-progress-store.js";
-import { addCompletedRequest } from "../src/domain/labour/typekey-completion.js";
+import { addCompletedRequest, buildTypekeyManifest, manifestRequests } from "../src/domain/labour/typekey-completion.js";
 import { createBmwObjectStorage } from "../src/infrastructure/s3/object-storage.js";
 import { loadConfig } from "../src/config.js";
 import { normalizeModelSeries, resolveModelSeries } from "../src/domain/labour/series.js";
@@ -117,12 +117,12 @@ describe("BMW extraction helpers", () => {
     expect(typekeyPathForJob(input, 0)).toBe("BMW/BMW/labour/4/G26/20260928/11HC");
   });
   test("typekey completion requests are deduplicated by request ID", () => {
-    const marker = { schemaVersion: 1 as const, path: "BMW/BMW/labour/7/G/20260928/21EJ", group: "BMW", manufacturer: "BMW", series: "7", model: "X", family: "G", typekey: "21EJ", date: "20260928", hgs: 1, awSheetOIDs: 1, inklusivPositionenFiles: 1, umfasstTexteFiles: 0, startedAt: "start", completedAt: "done", durationMs: 10, language: "en-GB", requestId: "request-1", axCode: "A", edition: "20260928", requests: [] };
+    const marker = buildTypekeyManifest({ manufacturer: "BMW", group: "BMW", path: "BMW/BMW/labour/7/G/20260928/21EJ", series: "7", model: "X", family: "G", typekey: "21EJ", date: "20260928", hgs: 1, awSheetOIDs: 1, inklusivPositionenFiles: 1, umfasstTexteFiles: 0, startedAt: "2026-09-28T00:00:00.000Z", completedAt: "2026-09-28T00:00:10.000Z", language: "en-GB", requestId: "request-1", axCode: "A", edition: "20260928", requests: [], files: [] });
     const first = addCompletedRequest(marker, { requestId: "request-1", axCode: "A", edition: "20260928", at: "done", reused: false });
     const duplicate = addCompletedRequest(first, { requestId: "request-1", axCode: "A", edition: "20260928", at: "later", reused: true });
     const second = addCompletedRequest(duplicate, { requestId: "request-2", axCode: "B", edition: "20261001", at: "later", reused: true });
-    expect(second.requests).toHaveLength(2);
-    expect(second.requests[1]?.reused).toBe(true);
+    expect(manifestRequests(second)).toHaveLength(2);
+    expect(manifestRequests(second)[1]?.reused).toBe(true);
   });
   test("stores, resumes, de-duplicates and clears OID progress in Redis", async () => {
     const sets = new Map<string, Set<string>>();

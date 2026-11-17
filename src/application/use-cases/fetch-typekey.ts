@@ -1,7 +1,8 @@
 import type { BmwLabourApi } from "../ports/bmw-labour-api.js";
 import type { TypekeyArtifactStore } from "../ports/typekey-artifact-store.js";
 import type { TypekeyProgressStore } from "../ports/typekey-progress-store.js";
-import { addCompletedRequest, type TypekeyCompletedMarker } from "../../domain/labour/typekey-completion.js";
+import { parseExtractionManifest, type ExtractionManifest } from "@pablosla/core-reader/contract/manifest";
+import { addCompletedRequest, buildTypekeyManifest, readStoredMarker } from "../../domain/labour/typekey-completion.js";
 import { TypekeyCancelledByRequestError, TypekeyOidFailuresError } from "../../domain/labour/errors.js";
 import { catalogItems, catalogHgNumbers, flatrateGroups, findAwSheetGroups } from "../bmw/parse.js";
 import { normalizeModelSeries } from "../../domain/labour/series.js";
@@ -39,7 +40,7 @@ export function createFetchTypekey(services: FetchTypekeyServices) {
 }
 export async function finalizeTypekeyProgress(
   completionKey: string,
-  completion: TypekeyCompletedMarker,
+  completion: ExtractionManifest,
   progressStore: TypekeyProgressStore,
   writeJson: (key: string, value: unknown) => Promise<void>,
 ) {
@@ -221,35 +222,21 @@ export async function fetchTypekey({
   const relativeRoot = relativeTypekeyPath("BMW", input.manufacturer, series, input.family, dateStamp(date), typekey);
   const root = services.objectKey(...relativeRoot.split("/"));
   const completionKey = `${root}/${typekey}_completed.json`;
-  let completedMarker = await services.getJsonIfExists<TypekeyCompletedMarker>(completionKey);
+  const storedMarker = await services.getJsonIfExists<unknown>(completionKey);
+  const folderFiles = async () => (await services.listObjects(`${root}/`)).map(key => key.slice(root.length + 1));
+  const storedVersion = storedMarker === undefined ? undefined : parseExtractionManifest(storedMarker);
+  const completedMarker = storedMarker === undefined ? undefined : readStoredMarker(storedMarker, {
+    manufacturer: input.manufacturer, series, model: input.model ?? "", family: input.family, typekey, date: dateStamp(date), path: relativeRoot,
+    language: input.language ?? settings.BMW_API_LANGUAGE, requestId, axCode: input.axCode ?? null, edition: input.edition ?? null,
+  }, storedVersion?.ok && storedVersion.version === 1 ? await folderFiles() : []);
   if (completedMarker) {
-    completedMarker = {
-      schemaVersion: completedMarker.schemaVersion ?? 1,
-      path: completedMarker.path ?? relativeRoot,
-      group: completedMarker.group ?? "BMW",
-      manufacturer: completedMarker.manufacturer ?? input.manufacturer,
-      series: completedMarker.series ?? series,
-      model: completedMarker.model ?? input.model ?? "",
-      family: completedMarker.family ?? input.family,
-      typekey: completedMarker.typekey ?? typekey,
-      date: completedMarker.date ?? dateStamp(date),
-      hgs: completedMarker.hgs,
-      awSheetOIDs: completedMarker.awSheetOIDs,
-      inklusivPositionenFiles: completedMarker.inklusivPositionenFiles ?? 0,
-      umfasstTexteFiles: completedMarker.umfasstTexteFiles ?? 0,
-      startedAt: completedMarker.startedAt ?? completedMarker.completedAt,
-      completedAt: completedMarker.completedAt ?? new Date().toISOString(),
-      durationMs: completedMarker.durationMs ?? 0,
-      language: completedMarker.language ?? input.language ?? settings.BMW_API_LANGUAGE,
-      requestId: completedMarker.requestId ?? requestId,
-      axCode: completedMarker.axCode ?? input.axCode ?? null,
-      edition: completedMarker.edition ?? input.edition ?? null,
-      requests: completedMarker.requests ?? [],
-    };
-    const updated = addCompletedRequest({ ...completedMarker, requests: completedMarker.requests ?? [] }, { requestId, axCode: input.axCode ?? null, edition: input.edition ?? null, at: new Date().toISOString(), reused: true });
-    if (updated !== completedMarker) await services.putJsonCompact(completionKey, updated);
+    const updated = addCompletedRequest(completedMarker, { requestId, axCode: input.axCode ?? null, edition: input.edition ?? null, at: new Date().toISOString(), reused: true });
+    const upgraded = storedVersion?.ok === true && storedVersion.version === 1;
+    if (updated !== completedMarker || upgraded) await services.putJsonCompact(completionKey, updated);
     await progressStore.clear(relativeRoot);
-    return { typekey, root, relativeRoot, hgs: updated.hgs, awSheetOIDs: updated.awSheetOIDs, completedAwSheetOIDs: updated.awSheetOIDs, remainingAwSheetOIDs: 0, failedOids: {}, requestId };
+    const hgs = updated.counts?.hgs ?? 0;
+    const awSheetOIDs = updated.counts?.awSheetOIDs ?? 0;
+    return { typekey, root, relativeRoot, hgs, awSheetOIDs, completedAwSheetOIDs: awSheetOIDs, remainingAwSheetOIDs: 0, failedOids: {}, requestId };
   }
   const cancellationMarker = await progressStore.cancellationMarker(relativeRoot);
   if (cancellationMarker) {
@@ -282,16 +269,12 @@ export async function fetchTypekey({
   if (completedCount === awSheets.size) {
     const completedAt = new Date().toISOString();
     const currentMeta = await progressStore.metadata(relativeRoot);
-    const completionBase: TypekeyCompletedMarker = {
-      schemaVersion: 1, path: relativeRoot, group: "BMW", manufacturer: input.manufacturer,
-      series,
-      model: input.model ?? "", family: input.family, typekey, date: dateStamp(date), hgs: hgs.length,
-      awSheetOIDs: awSheets.size, inklusivPositionenFiles: currentMeta.inklusivPositionenFiles,
-      umfasstTexteFiles: currentMeta.umfasstTexteFiles, startedAt: currentMeta.startedAt, completedAt,
-      durationMs: Math.max(0, Date.parse(completedAt) - Date.parse(currentMeta.startedAt)),
-      language: currentMeta.language, requestId: currentMeta.requestId, axCode: currentMeta.axCode,
-      edition: currentMeta.edition, requests: [],
-    };
+    const completionBase = buildTypekeyManifest({
+      manufacturer: input.manufacturer, group: "BMW", path: relativeRoot, series, model: input.model ?? "", family: input.family, typekey, date: dateStamp(date),
+      hgs: hgs.length, awSheetOIDs: awSheets.size, inklusivPositionenFiles: currentMeta.inklusivPositionenFiles, umfasstTexteFiles: currentMeta.umfasstTexteFiles,
+      startedAt: currentMeta.startedAt, completedAt, language: currentMeta.language, requestId: currentMeta.requestId, axCode: currentMeta.axCode, edition: currentMeta.edition,
+      requests: [], files: (await services.listObjects(`${root}/`)).map(key => key.slice(root.length + 1)),
+    });
     const completion = addCompletedRequest(completionBase, { requestId, axCode: input.axCode ?? null, edition: input.edition ?? null, at: completedAt, reused: false });
   await finalizeTypekeyProgress(completionKey, completion, progressStore, services.putJsonCompact);
   }

@@ -19,7 +19,7 @@ export function createBmwObjectStorage(settings: AppConfig, requestHandler?: S3C
   const storage = createAwsObjectStorage({
     bucket: settings.S3_BUCKET, region: settings.S3_REGION, endpoint: settings.S3_ENDPOINT, forcePathStyle: settings.s3ForcePathStyle,
     accessKeyId: settings.S3_ACCESS_KEY, secretAccessKey: settings.S3_SECRET_ACCESS_KEY, prefix: settings.S3_PREFIX,
-    autoCreateBucket: settings.s3AutoCreateBucket, isDeletablePrefix: isTypekeyPrefix, logger,
+    autoCreateBucket: settings.s3AutoCreateBucket, isDeletablePrefix: isTypekeyPrefix, maxListedObjects: 100_000, logger,
   }, requestHandler);
   return { ...storage, isTypekeyPrefix };
 }
