@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { generateOpenApiV1 } from "@pablosla/core-reader/contract/openapi";
+import { swaggerDocsHtml } from "@pablosla/core-reader/interfaces/http/express/docs";
 
 export const bmwSelectionSchema = z.object({
   series: z.string().min(1).optional(),
@@ -13,7 +14,7 @@ export const bmwSelectionSchema = z.object({
   })).min(1),
 });
 
-export const docsHtml = '<!doctype html><html><head><title>BMW Reader API v1</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist/swagger-ui.css"></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:"/openapi.json",dom_id:"#swagger-ui"})</script></body></html>';
+export const docsHtml = swaggerDocsHtml("BMW Reader API v1");
 
 export function buildBmwOpenApi(port: number) {
   return generateOpenApiV1({
