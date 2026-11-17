@@ -31,7 +31,7 @@ export function createBmwContainer(settings: AppConfig = loadConfig(process.env)
     const { clientId, clientSecret } = requireBmwCredentials(settings);
     return createClientCredentialsRequest({ tokenUrl: settings.BMW_API_ACCESS_TOKEN_URL, clientId, clientSecret, scope: "machine2machine", authStyle: "body", timeoutMs: settings.BMW_API_TIMEOUT_MS, label: "BMW" })();
   }));
-  const objectStorage = createBmwObjectStorage(settings);
+  const objectStorage = createBmwObjectStorage(settings, undefined, logger);
   const progressStore = new RedisTypekeyProgressStore(redis, settings.STATE_TTL_SECONDS, settings.S3_BUCKET, settings.BMW_API_LANGUAGE);
   const createBmwClient = (overrides: BmwClientOverrides = {}) => new BmwClient({
     settings,
