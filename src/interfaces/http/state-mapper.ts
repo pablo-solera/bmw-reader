@@ -3,7 +3,7 @@ import type { ApplicationErrorCode } from "@pablosla/core-reader/domain/errors";
 import type { LabourState } from "../../domain/labour/labour-state.js";
 import { typekeyArtifacts } from "../../application/use-cases/fetch-typekey.js";
 
-export function bmwRequestFrom(value: LabourState): CreateRequest {
+function bmwRequestFrom(value: LabourState): CreateRequest {
   const input = value.input;
   const summary = value.typekeySummary;
   return {

@@ -40,10 +40,10 @@ export type TypekeyManifestInput = {
   files: string[];
 };
 
-export const typekeyManifestName = (typekey: string) => manifestFileName(typekey);
+const typekeyManifestName = (typekey: string) => manifestFileName(typekey);
 
 /** Maps a stored file (relative to the typekey folder) to its manifest role. */
-export function classifyTypekeyFile(typekey: string, name: string): ManifestFile {
+function classifyTypekeyFile(typekey: string, name: string): ManifestFile {
   if (name === `${typekey}_catalog.json`) return { name, role: "catalog" };
   if (name === `${typekey}_awSheetOIDsAndGroups.json`) return { name, role: "awSheetOIDsAndGroups" };
   const nested = /^([^/]+)\/([^/]+)$/.exec(name);

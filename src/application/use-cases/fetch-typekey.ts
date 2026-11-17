@@ -38,7 +38,7 @@ export type FetchTypekeyRequest = {
 export function createFetchTypekey(services: FetchTypekeyServices) {
   return (request: FetchTypekeyRequest) => fetchTypekey({ ...request, services });
 }
-export async function finalizeTypekeyProgress(
+async function finalizeTypekeyProgress(
   completionKey: string,
   completion: ExtractionManifest,
   progressStore: TypekeyProgressStore,
@@ -205,7 +205,7 @@ async function processAwSheets(options: {
   return result;
 }
 
-export async function fetchTypekey({
+async function fetchTypekey({
   client,
   input,
   typekey,

@@ -8,7 +8,7 @@ const progressKey = createKeyspace("bmw-reader:typekey-progress");
 
 export type TypekeyProgressRedis = Pick<Redis, "eval" | "del">;
 
-export function typekeyProgressKeys(path: string, bucket: string) {
+function typekeyProgressKeys(path: string, bucket: string) {
   const id = createHash("sha256").update(`${bucket}\n${path}`).digest("hex");
   const prefix = progressKey(id);
   return { completed: `${prefix}:completed`, failed: `${prefix}:failed`, meta: `${prefix}:meta` };

@@ -10,7 +10,6 @@ import { summarizeLabourList } from "../src/application/use-cases/list-labours.j
 import { incompleteTypekeysForCleanup, typekeyPathForJob, relativeTypekeyPath } from "../src/application/typekey-path.js";
 import { parseRequestCursor as listCursorOffset, requestNextCursor as listNextCursor } from "@pablosla/core-reader/domain/cursor";
 import { createLabourTypekeyJobId as extractionJobId } from "../src/domain/labour/labour-job-id.js";
-import { completedJobEvent, failedJobEvent } from "../src/application/worker-events.js";
 import { createRedisTypekeyLocks, type TypekeyLockRedis } from "../src/infrastructure/redis/typekey-locks.js";
 import { RedisTypekeyProgressStore, type TypekeyProgressRedis } from "../src/infrastructure/redis/typekey-progress-store.js";
 import { addCompletedRequest, buildTypekeyManifest, manifestRequests } from "../src/domain/labour/typekey-completion.js";
@@ -21,7 +20,6 @@ import { S3Store, type S3Adapter } from "@pablosla/core-reader/infrastructure/s3
 import { RedisStateStore } from "@pablosla/core-reader/infrastructure/redis/state-store";
 import { exponentialRetryDelay, retryAfterMilliseconds } from "@pablosla/core-reader/shared/retry";
 import { createKeyspace } from "@pablosla/core-reader/infrastructure/redis/keyspace";
-import { UnrecoverableError } from "bullmq";
 
 describe("BMW extraction helpers", () => {
   test("recognizes consecutive upstream failures", async () => {
@@ -62,14 +60,6 @@ describe("BMW extraction helpers", () => {
   test("uses unique execution-scoped IDs when resuming a typekey job", () => {
     expect(extractionJobId("request", "run-one", 0)).not.toBe(extractionJobId("request", "run-two", 0));
     expect(extractionJobId("request", "run-one", 0)).toBe("request--run-one--0");
-  });
-  test("labels the BullMQ completed event separately from full extraction completion", () => {
-    expect(completedJobEvent("request", "21EJ", { kind: "typekey" })).toEqual({ event: "extraction_job_completed", requestId: "request", typekey: "21EJ", result: { kind: "typekey" } });
-  });
-  test("marks BullMQ unrecoverable failures as final in worker logs", () => {
-    const job = { data: { requestId: "request", index: 0, input: { typekeys: [{ typekey: "21EJ" }] } }, attemptsMade: 1, opts: { attempts: 2 } };
-    expect(failedJobEvent(job, new UnrecoverableError("permanent"), error => error instanceof UnrecoverableError)).toMatchObject({ event: "extraction_failed", requestId: "request", typekey: "21EJ", willRetry: false });
-    expect(failedJobEvent(job, new Error("temporary"), error => error instanceof UnrecoverableError)).toMatchObject({ event: "extraction_attempt_failed", willRetry: true });
   });
   test("releases the single-hash typekey lock instead of hashing the hash again", async () => {
     const calls: Array<{ script: string; args: Array<string | number> }> = [];

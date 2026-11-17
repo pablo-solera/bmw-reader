@@ -29,7 +29,7 @@ export async function checkTypekeyAvailability(typekey: string, language: string
   }
 }
 
-export function unavailableTypekeysMessage(typekeys: string[]) {
+function unavailableTypekeysMessage(typekeys: string[]) {
   return typekeys.length === 1
     ? `Typekey ${typekeys[0]} no disponible en BMW Flat Rates (${TYPEKEY_UNAVAILABLE_CODE})`
     : `Typekeys ${typekeys.join(", ")} no disponibles en BMW Flat Rates (${TYPEKEY_UNAVAILABLE_CODE})`;

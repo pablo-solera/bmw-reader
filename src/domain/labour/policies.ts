@@ -16,7 +16,7 @@ export function resumableTypekeyIndex(entries: Array<{ typekey: string }>, summa
   return pending < 0 ? 0 : pending;
 }
 
-export function isCompletedTypekey(summary: { awSheetOIDs: number; remainingAwSheetOIDs: number }) {
+function isCompletedTypekey(summary: { awSheetOIDs: number; remainingAwSheetOIDs: number }) {
   return summary.awSheetOIDs > 0 && summary.remainingAwSheetOIDs === 0;
 }
 
