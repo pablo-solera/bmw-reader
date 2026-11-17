@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createRedisLabourIndex, type LabourIndexRedis } from "../src/infrastructure/redis/labour-index.js";
+import { createRedisRequestIndex, type RequestIndexRedis as LabourIndexRedis } from "@pablosla/core-reader/infrastructure/redis/request-index";
 import type { LabourState } from "../src/domain/labour/labour-state.js";
 
 function fakeRedis(): LabourIndexRedis {
@@ -66,7 +66,7 @@ describe("Redis labour index adapter", () => {
   test("initializes once, prunes dangling ids and returns indexed requests", async () => {
     const redis = fakeRedis();
     const keyFor = (id: string) => `state:${id}`;
-    const index = createRedisLabourIndex(redis, { ttlMs: 60_000, stateKey: keyFor });
+    const index = createRedisRequestIndex(redis, { namespace: "bmw-reader", ttlMs: 60_000, stateKey: keyFor });
     const createdAt = new Date().toISOString();
     await index.add(state("present", createdAt));
     await redis.zadd(index.key, Date.now(), "missing");
@@ -78,7 +78,7 @@ describe("Redis labour index adapter", () => {
 
   test("paginates equal timestamps by stable request-id keyset", async () => {
     const redis = fakeRedis();
-    const index = createRedisLabourIndex(redis, { ttlMs: 60_000, stateKey: id => `state:${id}` });
+    const index = createRedisRequestIndex(redis, { namespace: "bmw-reader", ttlMs: 60_000, stateKey: id => `state:${id}` });
     const recent = new Date().toISOString();
     const score = Date.parse(recent);
     const older = new Date(score - 1000).toISOString();
