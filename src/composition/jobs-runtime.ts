@@ -38,12 +38,13 @@ export type JobsRuntimeDependencies = {
   progressStore: TypekeyProgressStore;
   createBmwClient(overrides?: BmwClientOverrides): BmwClient;
   availability: TypekeyAvailabilityService;
+  logger: Logger;
 };
 
 export type JobsRuntime = ReturnType<typeof createJobsRuntime>;
 
 export function createJobsRuntime(dependencies: JobsRuntimeDependencies) {
-const { settings: config, redis, objectStorage, progressStore, createBmwClient, availability } = dependencies;
+const { settings: config, redis, objectStorage, progressStore, createBmwClient, availability, logger } = dependencies;
 const connection = { connection: redis };
 const { client: labourQueue, port: queuePort } = createBullMqLabourQueue(redis);
 const bmwKey = createKeyspace("bmw-reader");
@@ -58,11 +59,6 @@ let workerShuttingDown = false;
 let activeWorker: Worker | undefined;
 const activeCancellation = new Map<string, AbortController>();
 const { pausedJobs, cancellationFlags, heartbeatKey: jobHeartbeatKey, cancellationKey } = createLabourRuntimeState(redis, config.STATE_TTL_SECONDS, activeCancellation);
-const logger: Logger = {
-  info: (event: string, data: Record<string, unknown> = {}) => console.info(JSON.stringify({ event, ...data })),
-  warn: (event: string, data: Record<string, unknown> = {}) => console.warn(JSON.stringify({ event, ...data })),
-  error: (event: string, data: Record<string, unknown> = {}) => console.error(JSON.stringify({ event, ...data })),
-};
 function setWorkerShuttingDown(value: boolean) {
   workerShuttingDown = value;
   if (value) void activeWorker?.pause(true);
