@@ -1,5 +1,5 @@
 import { loadConfig, type AppConfig } from "../config.js";
-import { createRedisClient } from "../infrastructure/redis/client.js";
+import { createRedisClient } from "@pablosla/core-reader/infrastructure/redis/client";
 import { createBmwRateLimiter } from "../infrastructure/bmw/rate-limit.js";
 import { AccessTokenPool, createAccessTokenProvider, createTokenRequest } from "../infrastructure/bmw/auth.js";
 import { BmwClient, BmwRateLimitWaitTimeoutError, type BmwClientOverrides } from "../infrastructure/bmw/client.js";
