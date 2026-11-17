@@ -16,7 +16,7 @@ El prefijo relativo sigue siendo:
   {hg}/{oid}_umfassttexte.json
 ```
 
-`S3_PREFIX`, cuando se configura, se antepone a esas claves. Series como `7'` se normalizan a `7`, como antes. No se cambian las formas JSON del fabricante ni el marcador de completitud.
+`S3_PREFIX`, cuando se configura, se antepone a esas claves. Series como `7'` se normalizan a `7`, como antes. No se cambian las formas JSON del fabricante.
 
 `bmw-transformer` consume los objetos directamente desde S3 y usa la presencia de `{typekey}_completed.json` para identificar extracciones completas. No comparte cola ni claves Redis con el reader.
 
@@ -28,7 +28,42 @@ El prefijo relativo sigue siendo:
 - `{hg}/{oid}_inklusivpositionen.json` y `{hg}/{oid}_umfassttexte.json`: respuestas crudas no vacías para ese OID y HG. Un 404/array vacío no crea objeto.
 - `{typekey}_completed.json`: marker compacto que se escribe después de completar todos los OIDs y objetos. No se escribe en una extracción fallida o pausada. Un typekey sin OIDs puede completarse con counts en cero.
 
-El marker contiene `schemaVersion`, path relativo, grupo/manufacturer/serie/model/family/typekey/date, counts de HG/OID/ficheros, timestamps, duración, idioma, request ID, axCode/edition y un historial `requests[]` de solicitudes que crearon o reutilizaron ese typekey. La presencia del marker es la señal que consume el transformer; no basta que existan archivos parciales.
+El marker `{typekey}_completed.json` usa el **manifest v2** de `@pablosla/core-reader` (`contract/manifest`). Se escribe el último y su presencia es la señal que consume el transformer; no basta que existan archivos parciales. Forma:
+
+```json
+{
+  "schemaVersion": 2,
+  "manufacturer": "BMW",
+  "resource": "labour",
+  "unit": "11EH",
+  "path": "BMW/BMW/labour/7/G70/20261009/11EH",
+  "date": "20261009",
+  "requestId": "…",
+  "axCode": "…",
+  "edition": "…",
+  "language": "en-GB",
+  "dataVersion": null,
+  "startedAt": "…", "completedAt": "…", "durationMs": 0,
+  "files": [
+    { "name": "001/11EH_001.json", "role": "hg", "unit": "001" },
+    { "name": "001/{oid}_inklusivpositionen.json", "role": "inklusivPositionen", "unit": "{oid}" },
+    { "name": "001/{oid}_umfassttexte.json", "role": "umfasstTexte", "unit": "{oid}" },
+    { "name": "11EH_awSheetOIDsAndGroups.json", "role": "awSheetOIDsAndGroups" },
+    { "name": "11EH_catalog.json", "role": "catalog" }
+  ],
+  "counts": { "hgs": 1, "awSheetOIDs": 1, "inklusivPositionenFiles": 1, "umfasstTexteFiles": 1, "files": 5 },
+  "details": {
+    "group": "BMW", "series": "7", "family": "G70", "model": "", "typekey": "11EH",
+    "hgs": 1, "awSheetOIDs": 1, "inklusivPositionenFiles": 1, "umfasstTexteFiles": 1,
+    "requests": [{ "requestId": "…", "axCode": null, "edition": null, "at": "…", "reused": false }]
+  }
+}
+```
+
+- `path` es la carpeta del typekey relativa a `S3_PREFIX`; `files[].name` es relativo a esa carpeta, tal como se almacenó (listado real de S3 al completar, ordenado y sin el propio marker). Un fichero no reconocido llevaría `role: "other"`.
+- `axCode`, `edition` y `language` se omiten si no se conocen; `dataVersion` es `null` (BMW no lo informa).
+- `details.hgs` y `details.awSheetOIDs` son recuentos (como en v1); `requests[]` es el historial de solicitudes que crearon (`reused: false`) o reutilizaron (`reused: true`) ese typekey.
+- Los markers v1 ya almacenados siguen siendo válidos: el reader los acepta con `parseExtractionManifest` y, al reutilizar un typekey, los reescribe como v2 (conservando fechas, solicitud original, counts e historial, y listando los ficheros de la carpeta).
 
 ## Escritura, reanudación y limpieza
 

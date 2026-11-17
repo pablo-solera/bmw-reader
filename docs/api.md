@@ -122,7 +122,7 @@ Body opcional `{ "force": true|false }`, default `{}`. Devuelve 202 con el typek
 
 ## Información y operaciones no soportadas
 
-- `GET /v1/info`: versión del reader/contrato, manufacturers `BMW` y `MINI`, y capabilities. `labours` y `models.options` están habilitados.
+- `GET /v1/info`: versión del reader/contrato, manufacturers `BMW` y `MINI`, y capabilities. `labours` y `models.options` están habilitados; las extensiones propias se anuncian como `capabilities.models.availability` (`GET /v1/models/availability`) y `capabilities.archive.labours` (`GET /v1/labours/{requestId}/archive.zip`), ambas documentadas en OpenAPI.
 - Operaciones `/v1/parts...`: la capability está deshabilitada y responde `501 NOT_SUPPORTED`.
 - Las rutas de negocio desconocidas responden 404.
 
