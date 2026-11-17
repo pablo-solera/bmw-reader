@@ -8,7 +8,7 @@ import { BmwRequestCancelledError, sleepUntil, transientRetryDelay } from "../sr
 import { cancellationDecision } from "../src/domain/labour/policies.js";
 import { summarizeLabourList } from "../src/application/use-cases/list-labours.js";
 import { incompleteTypekeysForCleanup, typekeyPathForJob, relativeTypekeyPath } from "../src/application/typekey-path.js";
-import { parseLabourCursor as listCursorOffset, labourNextCursor as listNextCursor } from "../src/domain/labour/cursor.js";
+import { parseRequestCursor as listCursorOffset, requestNextCursor as listNextCursor } from "@pablosla/core-reader/domain/cursor";
 import { createLabourTypekeyJobId as extractionJobId } from "../src/domain/labour/labour-job-id.js";
 import { completedJobEvent, failedJobEvent } from "../src/application/worker-events.js";
 import { createRedisTypekeyLocks, type TypekeyLockRedis } from "../src/infrastructure/redis/typekey-locks.js";

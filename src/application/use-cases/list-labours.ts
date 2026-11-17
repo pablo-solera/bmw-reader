@@ -1,6 +1,6 @@
 import type { LabourState } from "../../domain/labour/labour-state.js";
 import type { LabourListFilters, LabourListItem } from "../../domain/labour/types.js";
-import { labourNextCursor, parseLabourCursor } from "../../domain/labour/cursor.js";
+import { requestNextCursor as labourNextCursor, parseRequestCursor as parseLabourCursor } from "@pablosla/core-reader/domain/cursor";
 
 export function summarizeLabourList(states: Array<LabourState | null>, filters: LabourListFilters = {}): LabourListItem[] {
   return states.flatMap(value => {
