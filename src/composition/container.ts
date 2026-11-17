@@ -26,7 +26,7 @@ export function createBmwContainer(settings: AppConfig = loadConfig(process.env)
   const logger = createJsonLogger();
   const redis = createRedisClient(settings.REDIS_URL, { maxRetriesPerRequest: null });
   const workerLock = createWorkerLock(redis, { namespace: "bmw-reader" });
-  const rateLimiter = createBmwRateLimiter(redis, settings);
+  const rateLimiter = createBmwRateLimiter(redis, settings, logger);
   const tokenProvider = createAccessTokenProvider(new AccessTokenPool(settings.BMW_API_TOKEN_POOL_SIZE, () => {
     const { clientId, clientSecret } = requireBmwCredentials(settings);
     return createClientCredentialsRequest({ tokenUrl: settings.BMW_API_ACCESS_TOKEN_URL, clientId, clientSecret, scope: "machine2machine", authStyle: "body", timeoutMs: settings.BMW_API_TIMEOUT_MS, label: "BMW" })();
