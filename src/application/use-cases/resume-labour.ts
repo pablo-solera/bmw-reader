@@ -10,7 +10,7 @@ import { isQueueJobPending } from "../ports/labour-queue.js";
 export type ResumeLabourDependencies = {
   getState(requestId: string): Promise<LabourState | null>;
   updateState(requestId: string, patch: Partial<LabourState>): Promise<LabourState | null>;
-  getHeartbeatTtl(requestId: string): Promise<number>;
+  isHeartbeatAlive(requestId: string): Promise<boolean>;
   workerIsActive(): Promise<boolean>;
   workerShuttingDown(): boolean;
   queue: Pick<LabourQueue, "getJob" | "enqueue">;
@@ -25,10 +25,10 @@ export async function resumeLabourUseCase(requestId: string, dependencies: Resum
   const current = await dependencies.getState(requestId);
   if (!current || !current.input || !current.typekeySummary) throw new NotFoundError("Resumable extraction not found", { requestId });
   if (current.status === "cancelled" || current.status === "cancelling") throw new ConflictError("Cancelled extractions cannot be resumed", { requestId, status: current.status });
-  const heartbeat = await dependencies.getHeartbeatTtl(requestId);
+  const heartbeatAlive = await dependencies.isHeartbeatAlive(requestId);
   if (force && !startupRecovery && !dependencies.workerShuttingDown() && await dependencies.workerIsActive()) throw new ConflictError("Force resume is disabled while a worker is active", { requestId });
   if (!["failed", "running", "queued", "paused", "rate_limited"].includes(current.status)) throw new ConflictError(`Extraction is not resumable (current status: ${current.status})`, { requestId, status: current.status });
-  if (heartbeat > 0 && !force && !startupRecovery && current.status === "running") throw new ConflictError("Extraction is currently active", { requestId });
+  if (heartbeatAlive && !force && !startupRecovery && current.status === "running") throw new ConflictError("Extraction is currently active", { requestId });
 
   const existingJob = current.queueJobId ? await dependencies.queue.getJob(current.queueJobId) : null;
   if (existingJob) {

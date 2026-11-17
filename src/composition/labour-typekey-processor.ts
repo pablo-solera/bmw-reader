@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { UnrecoverableError, type Job } from "bullmq";
-import type { Redis } from "ioredis";
+import type { RunHeartbeat } from "@pablosla/core-reader/infrastructure/redis/run-state";
 import type { AppConfig } from "../config.js";
 import { resolveModelSeries } from "../domain/labour/series.js";
 import { baseExtractionDate } from "../domain/labour/validation.js";
@@ -18,7 +18,7 @@ import { processLabourTypekeyUseCase, type TypekeyDownloadResult } from "../appl
 import { typekeyPathForJob } from "../application/typekey-path.js";
 
 type ProcessorDependencies = {
-  redis: Redis;
+  heartbeat: RunHeartbeat;
   config: AppConfig;
   createBmwClient(overrides?: BmwClientOverrides): BmwClient;
   catalogCache: CatalogCache;
@@ -38,21 +38,20 @@ type ProcessorDependencies = {
 };
 
 export function createLabourTypekeyProcessor(dependencies: ProcessorDependencies) {
-  const { redis, config, createBmwClient, catalogCache, fetchTypekey, state, updateState, finishLabour, finalizeCancelledJob, typekeyLocks, cancellationFlags, activeCancellation, isWorkerShuttingDown, addPaused, queue, logger } = dependencies;
+  const { heartbeat, config, createBmwClient, catalogCache, fetchTypekey, state, updateState, finishLabour, finalizeCancelledJob, typekeyLocks, cancellationFlags, activeCancellation, isWorkerShuttingDown, addPaused, queue, logger } = dependencies;
 
   return async function processLabourTypekey(job: Job) {
     const { requestId, input, index, runId: jobRunId } = job.data as { requestId: string; input: LabourInput; index: number; runId?: string };
     const replacementAttempt = Boolean(job.data.replacementAttempt);
     const runId = jobRunId ?? randomUUID();
     const controller = new AbortController();
-    const heartbeatKey = `bmw-reader:labour:${requestId}:heartbeat`;
     const heartbeatTimer = setInterval(() => {
-      void redis.set(heartbeatKey, JSON.stringify({ runId }), "PX", 30000);
+      void heartbeat.beat(requestId, runId).catch(error => logger.warn("heartbeat_failed", { requestId, error: error instanceof Error ? error.message : String(error) }));
       void typekeyLocks.renew(requestId).catch(error => logger.warn("typekey_lock_renew_failed", { requestId, error: error instanceof Error ? error.message : String(error) }));
       void cancellationFlags.isRequested(requestId).then(requested => { if (requested) controller.abort(); }).catch(error => logger.warn("cancel_flag_poll_failed", { requestId, error: error instanceof Error ? error.message : String(error) }));
     }, 5000);
     heartbeatTimer.unref?.();
-    await redis.set(heartbeatKey, JSON.stringify({ runId }), "PX", 30000);
+    await heartbeat.beat(requestId, runId);
     activeCancellation.set(requestId, controller);
     try {
       if (await cancellationFlags.isRequested(requestId)) controller.abort();
@@ -102,8 +101,7 @@ export function createLabourTypekeyProcessor(dependencies: ProcessorDependencies
     } finally {
       clearInterval(heartbeatTimer);
       if (activeCancellation.get(requestId) === controller) activeCancellation.delete(requestId);
-      const heartbeat = await redis.get(heartbeatKey);
-      if (heartbeat && JSON.parse(heartbeat).runId === runId) await redis.del(heartbeatKey);
+      await heartbeat.clear(requestId, runId);
     }
   };
 }

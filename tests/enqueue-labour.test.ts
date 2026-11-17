@@ -138,7 +138,7 @@ describe("resume labour use case", () => {
     const result = await resumeLabourUseCase("request-id", {
       getState: async () => current,
       updateState: async (_id, patch) => { updates.push(patch); return { ...current, ...patch }; },
-      getHeartbeatTtl: async () => -1,
+      isHeartbeatAlive: async () => false,
       workerIsActive: async () => false,
       workerShuttingDown: () => false,
       queue: {
@@ -166,7 +166,7 @@ describe("resume labour use case", () => {
     await expect(resumeLabourUseCase("request-id", {
       getState: async () => state,
       updateState: async () => state,
-      getHeartbeatTtl: async () => -1,
+      isHeartbeatAlive: async () => false,
       workerIsActive: async () => true,
       workerShuttingDown: () => false,
       queue: { getJob: async () => null, enqueue: async (_data, jobId) => ({ id: jobId }) },
