@@ -7,7 +7,7 @@
       "dependencies": {
         "@aws-sdk/client-s3": "3.1148.0",
         "@aws-sdk/s3-request-presigner": "3.1148.0",
-        "@pablosla/core-reader": "0.3.1",
+        "@pablosla/core-reader": "0.5.0",
         "@smithy/fetch-http-handler": "5.8.0",
         "archiver": "5.3.2",
         "bullmq": "6.3.12",
@@ -81,7 +81,7 @@
 
     "@msgpackr-extract/msgpackr-extract-win32-x64": ["@msgpackr-extract/msgpackr-extract-win32-x64@3.0.4", "", { "os": "win32", "cpu": "x64" }, "sha512-CmCXPQrkbwExx3j946/PtHWHbYJiCRBRDl4BlkRQcJB/YOwQxJRTpoo7aTsortjgoJ1x7opzTSxn7C+ASSLVjQ=="],
 
-    "@pablosla/core-reader": ["@pablosla/core-reader@0.3.1", "", { "dependencies": { "@asteasolutions/zod-to-openapi": "9.1.0" }, "peerDependencies": { "bullmq": "^6.3.12", "express": "^5.2.1", "ioredis": "^6.0.0", "zod": "^4.6.5" }, "optionalPeers": ["bullmq", "ioredis"] }, "sha512-h4K0MkWk7B2yE1c9KsjRYoMIAkRT7NfmneFsyrVwEiplCRGoKzqw2r+gmQSVXePBH6m3TTdst2xzKb7/OyeWSg=="],
+    "@pablosla/core-reader": ["@pablosla/core-reader@0.5.0", "", { "dependencies": { "@asteasolutions/zod-to-openapi": "9.1.0" }, "peerDependencies": { "@aws-sdk/client-s3": "^3.1148.0", "@aws-sdk/s3-request-presigner": "^3.1148.0", "@smithy/fetch-http-handler": "^5.8.0", "archiver": "^5.3.2", "bullmq": "^6.3.12", "express": "^5.2.1", "ioredis": "^6.0.0", "mssql": "^12.7.9", "zod": "^4.6.5" }, "optionalPeers": ["@aws-sdk/client-s3", "@aws-sdk/s3-request-presigner", "@smithy/fetch-http-handler", "archiver", "bullmq", "ioredis", "mssql"] }, "sha512-eju9o4WZBbdinaPtVbmfPi1P+iI+x03FR8lhG79OElnpW/2dMXTJdAaQ50xh0K9jCFEsNX55VbJqK4I1Z2We8A=="],
 
     "@smithy/core": ["@smithy/core@3.35.2", "", { "dependencies": { "@smithy/types": "^4.19.0", "tslib": "^2.6.2" } }, "sha512-ejTukBuP/Pg3t9N8Ux+0zKsXeHWm7p6W3HbXFOyltKasSxZwCFmvTut7kBdZSCF3m9y1bXXyVu6p2xuMFcsTyQ=="],
 
