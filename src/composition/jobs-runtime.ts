@@ -24,7 +24,7 @@ import { createBullMqWorker } from "@pablosla/core-reader/infrastructure/bullmq/
 import type { Logger } from "@pablosla/core-reader/application/ports/runtime";
 import type { LabourInput, LabourListFilters, LabourListItem } from "../domain/labour/types.js";
 import { typekeyPathForJob } from "../application/typekey-path.js";
-import { createLabourArchiveStream } from "../infrastructure/s3/labour-archive.js";
+import { createArchiveStream } from "@pablosla/core-reader/infrastructure/s3/archive";
 import { isQueueJobPending } from "../application/ports/labour-queue.js";
 import { LABOUR_QUEUE_NAME } from "../infrastructure/bullmq/labour-queue-policy.js";
 import { createBullMqLabourQueue } from "../infrastructure/bullmq/labour-queue.js";
@@ -119,7 +119,7 @@ async function createLabourArchive(requestId: string) {
     const path = typekeyPathForJob(labourInput, index);
     return path ? [objectStorage.objectKey(...path.split("/"))] : [];
   });
-  const archive = await createLabourArchiveStream(objectStorage, paths, config.S3_PREFIX);
+  const archive = await createArchiveStream(objectStorage, paths, config.S3_PREFIX);
   if (!archive) throw new NotReadyError("Labour extraction has no downloadable artifacts", { requestId });
   return archive;
 }

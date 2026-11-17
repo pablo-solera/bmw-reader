@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Readable } from "node:stream";
-import { createLabourArchiveStream } from "../src/infrastructure/s3/labour-archive.js";
+import { createArchiveStream } from "@pablosla/core-reader/infrastructure/s3/archive";
 
 async function collect(stream: NodeJS.ReadableStream) {
   const chunks: Buffer[] = [];
@@ -8,10 +8,10 @@ async function collect(stream: NodeJS.ReadableStream) {
   return Buffer.concat(chunks);
 }
 
-describe("createLabourArchiveStream", () => {
+describe("createArchiveStream", () => {
   test("finalizes a ZIP containing every object", async () => {
     const objects: Record<string, string> = { "p/a/one.json": "1", "p/a/two.json": "22", "p/a/three.json": "333" };
-    const archive = await createLabourArchiveStream({
+    const archive = await createArchiveStream({
       listObjects: async () => Object.keys(objects),
       getObjectStream: async key => Readable.from([Buffer.from(objects[key]!)]),
     }, ["p/a"], "p");
@@ -30,7 +30,7 @@ describe("createLabourArchiveStream", () => {
     let started = 0;
     let finished = 0;
     let peakOpenAhead = 0;
-    const archive = await createLabourArchiveStream({
+    const archive = await createArchiveStream({
       listObjects: async () => [...keys].reverse(),
       getObjectStream: async key => {
         started++;
@@ -55,7 +55,7 @@ describe("createLabourArchiveStream", () => {
 
   test("destroys the objects opened ahead when one fails", async () => {
     const destroyed: string[] = [];
-    const archive = await createLabourArchiveStream({
+    const archive = await createArchiveStream({
       listObjects: async () => ["p/a/1.json", "p/a/2.json", "p/a/3.json"],
       getObjectStream: async key => {
         if (key.endsWith("1.json")) throw new Error("boom");
@@ -72,7 +72,7 @@ describe("createLabourArchiveStream", () => {
   });
 
   test("aborts the stream when an object cannot be read", async () => {
-    const archive = await createLabourArchiveStream({
+    const archive = await createArchiveStream({
       listObjects: async () => ["p/a/one.json"],
       getObjectStream: async () => { throw new Error("boom"); },
     }, ["p/a"], "p");
@@ -82,6 +82,6 @@ describe("createLabourArchiveStream", () => {
   });
 
   test("returns null when there is nothing to archive", async () => {
-    expect(await createLabourArchiveStream({ listObjects: async () => [], getObjectStream: async () => Readable.from([]) }, ["p/a"], "p")).toBeNull();
+    expect(await createArchiveStream({ listObjects: async () => [], getObjectStream: async () => Readable.from([]) }, ["p/a"], "p")).toBeNull();
   });
 });
