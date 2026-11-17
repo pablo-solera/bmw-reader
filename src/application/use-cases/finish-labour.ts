@@ -22,6 +22,7 @@ export async function finishLabourUseCase(
     stage: "completed",
     progress: 100,
     error: undefined,
+    errorCode: undefined,
     rateLimitInfo: undefined,
     typekeySummary: { typekeys: summaries, date: input.date, axCode: input.axCode },
   });

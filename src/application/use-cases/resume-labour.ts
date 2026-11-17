@@ -56,13 +56,13 @@ export async function resumeLabourUseCase(requestId: string, dependencies: Resum
   const pathsToClaim = pendingInput.typekeys.map((_entry, index) => typekeyPathForJob(pendingInput, index)).filter((path): path is string => Boolean(path));
   const newClaims = pathsToClaim.length ? await dependencies.claimTypekeyPaths(requestId, pendingInput) : [];
   const claimedPaths = [...(current.typekeyPaths ?? []), ...newClaims];
-  await dependencies.updateState(requestId, { typekeyPaths: claimedPaths, status: "queued", stage: "queued", progress: current.progress ?? 0, error: undefined, queueJobId: jobId });
+  await dependencies.updateState(requestId, { typekeyPaths: claimedPaths, status: "queued", stage: "queued", progress: current.progress ?? 0, error: undefined, errorCode: undefined, queueJobId: jobId });
   await dependencies.clearPaused(requestId);
   try {
     const typekeyPaths = labourInput.typekeys.map((_entry, index) => typekeyPathForJob(labourInput, index)).filter((path): path is string => Boolean(path));
     await dependencies.queue.enqueue({ requestId, input: labourInput, index: resumeAt, runId, replacementAttempt: true, typekeyPaths }, jobId);
   } catch (error) {
-    await dependencies.updateState(requestId, { queueJobId: current.queueJobId, status: current.status, stage: current.stage, error: current.error });
+    await dependencies.updateState(requestId, { queueJobId: current.queueJobId, status: current.status, stage: current.stage, error: current.error, errorCode: current.errorCode });
     if (newClaims.length) await dependencies.releaseTypekeyPaths(requestId, newClaims);
     throw error;
   }

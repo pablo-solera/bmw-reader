@@ -1,4 +1,5 @@
 import type { Artifact, CreateRequest, RequestState, RequestSummary } from "@pablosla/core-reader/contract/v1";
+import type { ApplicationErrorCode } from "@pablosla/core-reader/domain/errors";
 import type { LabourState } from "../../domain/labour/labour-state.js";
 import { typekeyArtifacts } from "../../application/use-cases/fetch-typekey.js";
 
@@ -32,7 +33,7 @@ export function toBmwRequestState(value: LabourState, objectKey: (...parts: stri
     progress: value.progress,
     request: bmwRequestFrom(value),
     artifacts,
-    error: value.error ? { code: "INTERNAL_ERROR", message: value.error } : null,
+    error: value.error ? { code: value.errorCode ?? "INTERNAL_ERROR", message: value.error } : null,
     details: { typekeys: summary?.typekeys ?? [], worker: operations.worker, stalled: operations.stalled, rateLimitInfo: value.rateLimitInfo ?? null },
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
@@ -40,7 +41,7 @@ export function toBmwRequestState(value: LabourState, objectKey: (...parts: stri
   };
 }
 
-export function toBmwRequestSummary(item: { requestId: string; manufacturer: string; axCode?: string | null; edition: string; date: string; typekeys: Array<{ typekey: string; series?: string; family: string; model?: string }>; status: LabourState["status"]; stage: string; progress: number | null; error?: string | null; createdAt: string; updatedAt: string }): RequestSummary {
+export function toBmwRequestSummary(item: { requestId: string; manufacturer: string; axCode?: string | null; edition: string; date: string; typekeys: Array<{ typekey: string; series?: string; family: string; model?: string }>; status: LabourState["status"]; stage: string; progress: number | null; error?: string | null; errorCode?: ApplicationErrorCode; createdAt: string; updatedAt: string }): RequestSummary {
   return {
     requestId: item.requestId,
     resource: "labours",
@@ -49,7 +50,7 @@ export function toBmwRequestSummary(item: { requestId: string; manufacturer: str
     stage: item.stage,
     progress: item.progress,
     request: { manufacturer: item.manufacturer, ...(item.axCode ? { axCode: item.axCode } : {}), edition: item.edition, selection: { date: item.date, typekeys: item.typekeys.map(key => ({ typekey: key.typekey, ...(key.series ? { series: key.series } : {}), family: key.family, model: key.model })) } },
-    error: item.error ? { code: "INTERNAL_ERROR", message: item.error } : null,
+    error: item.error ? { code: item.errorCode ?? "INTERNAL_ERROR", message: item.error } : null,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     completedAt: item.status === "completed" ? item.updatedAt : null,

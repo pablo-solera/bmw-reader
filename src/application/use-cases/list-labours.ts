@@ -22,6 +22,7 @@ export function summarizeLabourList(states: Array<LabourState | null>, filters: 
       date: value.typekeySummary.date,
       typekeys: value.typekeySummary.typekeys,
       error: ["completed", "cancelled"].includes(value.status) ? null : value.error ?? null,
+      ...(value.errorCode ? { errorCode: value.errorCode } : {}),
       createdAt: value.createdAt,
       updatedAt: value.updatedAt,
     }];

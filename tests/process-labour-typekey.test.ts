@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 import { processLabourTypekeyUseCase, type ProcessLabourTypekeyDependencies, type TypekeyDownloadResult } from "../src/application/use-cases/process-labour-typekey.js";
 import { isUnrecoverableTypekeyFailure } from "../src/application/use-cases/process-labour-typekey.js";
 import { TypekeyUnavailableError } from "../src/domain/labour/errors.js";
+import { UpstreamError } from "@pablosla/core-reader/domain/errors";
+import { toBmwRequestState } from "../src/interfaces/http/state-mapper.js";
 import type { LabourInput } from "../src/domain/labour/types.js";
 import type { LabourState } from "../src/domain/labour/labour-state.js";
 
@@ -70,5 +72,23 @@ describe("process labour typekey use case", () => {
     await expect(processLabourTypekeyUseCase({ attemptsMade: 0, attempts: 2, id: "current-job" }, "request-id", input, 0, "run-id", false, failing)).rejects.toThrow("TypekeyUnavailable: Typekey YM13 no disponible en BMW Flat Rates (CGWATB0085)");
     expect(calls).toContain("state:failed");
     expect(calls).not.toContain("state:queued");
+  });
+
+  it("stores the application error code of a failure and INTERNAL_ERROR for any other error", async () => {
+    for (const [failure, code] of [[new UpstreamError("BMW down"), "UPSTREAM_ERROR"], [new Error("boom"), "INTERNAL_ERROR"]] as const) {
+      const patches: Array<Partial<LabourState>> = [];
+      const failing = dependencies({ hgs: 0, awSheetOIDs: 0, completedAwSheetOIDs: 0, remainingAwSheetOIDs: 0 }, []);
+      failing.download = async () => { throw failure; };
+      failing.state.update = async (_id, patch) => { patches.push(patch); return { ...state, ...patch }; };
+      await expect(processLabourTypekeyUseCase({ attemptsMade: 1, attempts: 2, id: "current-job" }, "request-id", input, 0, "run-id", false, failing)).rejects.toThrow();
+      expect(patches.find(patch => patch.status === "failed")).toMatchObject({ error: failure.message, errorCode: code });
+    }
+  });
+
+  it("maps the stored error code into the request state, defaulting to INTERNAL_ERROR", () => {
+    const failed = { ...state, status: "failed" as const, error: "BMW down", errorCode: "UPSTREAM_ERROR" as const };
+    const map = (value: LabourState) => toBmwRequestState(value, (...parts) => parts.join("/"), "bucket", { worker: null, stalled: false });
+    expect(map(failed).error).toEqual({ code: "UPSTREAM_ERROR", message: "BMW down" });
+    expect(map({ ...failed, errorCode: undefined }).error).toEqual({ code: "INTERNAL_ERROR", message: "BMW down" });
   });
 });
