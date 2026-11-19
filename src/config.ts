@@ -6,10 +6,9 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3004),
   REDIS_URL: z.string().default("redis://127.0.0.1:6379"),
   STATE_TTL_SECONDS: z.coerce.number().int().positive().default(604800),
-  BMW_API_ACCESS_TOKEN_URL: z.string().url().default("https://auth.bmwgroup.com/auth/oauth2/machine2machine/access_token"),
+  BMW_API_ACCESS_TOKEN_URL: z.string().url().default("https://emea.prod.alpha.sso.bmwgroup.com/auth/oauth2/realms/root/realms/alpha/access_token"),
   BMW_API_CLIENT_ID: z.string().default(""),
   BMW_API_CLIENT_SECRET: z.string().default(""),
-  BMW_API_KEY: z.string().default(""),
   BMW_API_BASE_URL: z.string().url().default("https://apim.bmwgroup.com/aftersales/flatrates/v1"),
   BMW_VEHICLE_ID_BASE_URL: z.string().url().default("https://apim.bmwgroup.com/aftersales/vehicle-identification/type-research/v1"),
   BMW_API_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
@@ -38,10 +37,13 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   return { ...raw, s3ForcePathStyle: raw.S3_FORCE_PATH_STYLE === "true", s3AutoCreateBucket: raw.S3_AUTO_CREATE_BUCKET === "true" };
 }
 
-export function requireBmwCredentials(settings: Pick<AppConfig, "BMW_API_CLIENT_ID" | "BMW_API_CLIENT_SECRET" | "BMW_API_KEY">) {
+/**
+ * BMW identifies the client with a single value: the client ID received from BMW is also the API key (`x-apikey`), and the
+ * token request must ask for the scope "machine2machine client_<client ID>".
+ */
+export function requireBmwCredentials(settings: Pick<AppConfig, "BMW_API_CLIENT_ID" | "BMW_API_CLIENT_SECRET">) {
   const clientId = settings.BMW_API_CLIENT_ID.trim();
   const clientSecret = settings.BMW_API_CLIENT_SECRET;
-  const apiKey = settings.BMW_API_KEY.trim();
-  if (!clientId || !clientSecret || !apiKey) throw new Error("BMW_API_CLIENT_ID, BMW_API_CLIENT_SECRET and BMW_API_KEY are required");
-  return { clientId, clientSecret, apiKey };
+  if (!clientId || !clientSecret) throw new Error("BMW_API_CLIENT_ID and BMW_API_CLIENT_SECRET are required");
+  return { clientId, clientSecret, apiKey: clientId, tokenScope: `machine2machine client_${clientId}` };
 }

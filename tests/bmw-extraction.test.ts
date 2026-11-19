@@ -20,7 +20,6 @@ describe("BMW HTTP client and shared limiter", () => {
     const env = {
       BMW_API_CLIENT_ID: "test-client",
       BMW_API_CLIENT_SECRET: "test-secret",
-      BMW_API_KEY: "test-api-key",
     };
     const settings = loadConfig({ ...env, BMW_API_TIMEOUT_MS: "500", BMW_5XX_RETRY_WINDOW_MS: options.retryWindowMs ?? "1" });
     let token = "token-one";

@@ -1,7 +1,8 @@
-import { loadConfig, requireBmwCredentials, type AppConfig } from "../config.js";
+import { loadConfig, type AppConfig } from "../config.js";
 import { createRedisClient } from "@pablosla/core-reader/infrastructure/redis/client";
 import { createBmwRateLimiter } from "../infrastructure/bmw/rate-limit.js";
-import { AccessTokenPool, createAccessTokenProvider, createClientCredentialsRequest } from "@pablosla/core-reader/infrastructure/auth/token-pool";
+import { AccessTokenPool, createAccessTokenProvider } from "@pablosla/core-reader/infrastructure/auth/token-pool";
+import { createBmwTokenRequest } from "../infrastructure/bmw/token-request.js";
 import { BmwClient, BmwRateLimitWaitTimeoutError, type BmwClientOverrides } from "../infrastructure/bmw/client.js";
 import { normalizeTypeResearchResponse } from "../infrastructure/bmw/type-research.js";
 import type { TypeResearchQuery } from "../application/ports/vehicle-type-research.js";
@@ -27,10 +28,7 @@ export function createBmwContainer(settings: AppConfig = loadConfig(process.env)
   const redis = createRedisClient(settings.REDIS_URL, { maxRetriesPerRequest: null });
   const workerLock = createWorkerLock(redis, { namespace: "bmw-reader" });
   const rateLimiter = createBmwRateLimiter(redis, settings, logger);
-  const tokenProvider = createAccessTokenProvider(new AccessTokenPool(settings.BMW_API_TOKEN_POOL_SIZE, () => {
-    const { clientId, clientSecret } = requireBmwCredentials(settings);
-    return createClientCredentialsRequest({ tokenUrl: settings.BMW_API_ACCESS_TOKEN_URL, clientId, clientSecret, scope: "machine2machine", authStyle: "body", timeoutMs: settings.BMW_API_TIMEOUT_MS, label: "BMW" })();
-  }));
+  const tokenProvider = createAccessTokenProvider(new AccessTokenPool(settings.BMW_API_TOKEN_POOL_SIZE, createBmwTokenRequest(settings)));
   const objectStorage = createBmwObjectStorage(settings, undefined, logger);
   const progressStore = new RedisTypekeyProgressStore(redis, settings.STATE_TTL_SECONDS, settings.S3_BUCKET, settings.BMW_API_LANGUAGE);
   const createBmwClient = (overrides: BmwClientOverrides = {}) => new BmwClient({
