@@ -19,13 +19,29 @@ Las dos rutas de detalle se solicitan por OID en paralelo aunque los flags del p
 
 ## OAuth y cabeceras
 
-- Se usa OAuth client credentials con `scope=machine2machine`.
+- Se usa OAuth client credentials contra el servicio de autenticación de BMW, `POST https://emea.prod.alpha.sso.bmwgroup.com/auth/oauth2/realms/root/realms/alpha/access_token` (`BMW_API_ACCESS_TOKEN_URL`), con un formulario `application/x-www-form-urlencoded` que lleva `grant_type=client_credentials`, `scope`, `client_id` y `client_secret` (las credenciales van en el cuerpo, no en una cabecera `Authorization`).
+- El `scope` es siempre `machine2machine client_<client ID>`: se construye solo a partir de `BMW_API_CLIENT_ID`, no es configurable.
+- El client ID que entrega BMW es también la API key: se envía como `x-apikey` y no existe una variable aparte (`BMW_API_KEY` ya no se usa).
+- El token dura unos 3600 s; el pool lo renueva con 60 s de margen.
 - `AccessTokenPool` mantiene hasta 10 slots en memoria por proceso, rota los slots y evita refresh duplicados concurrentes por slot.
 - Las solicitudes de token se serializan con separación mínima de 250 ms.
 - La vigencia local descuenta 60 s de margen, con un mínimo de 1 s.
-- Los GET de datos llevan `Authorization: Bearer …`, `x-apikey` y `Accept: application/json`.
+- Los GET de datos llevan `Authorization: Bearer …`, `x-apikey: <client ID>` y `Accept: application/json`.
 - Ante un 401 se renueva el token rechazado y se reintenta una vez.
 - Los tokens y secretos no deben aparecer en logs.
+
+### Migración del endpoint antiguo (31 de diciembre de 2026)
+
+BMW sustituye el endpoint `https://auth.bmwgroup.com/auth/oauth2/machine2machine/access_token` por el de arriba y entrega **credenciales nuevas** (client ID y client secret). El endpoint antiguo, con las credenciales antiguas, funciona hasta el 31 de diciembre de 2026 y después se apaga. La API de datos (`apim.bmwgroup.com`) no cambia.
+
+Antes de desplegar con credenciales nuevas, valídalas:
+
+```sh
+bun run check:bmw-auth                      # token + introspección (no gasta cuota de la API de datos)
+bun run check:bmw-auth --data --typekey=CJ11 # además, una llamada a Flat Rates y otra a Vehicle Identification
+```
+
+Para volver al endpoint antiguo antes de esa fecha, pon `BMW_API_ACCESS_TOKEN_URL` con la URL antigua y las credenciales antiguas, y usa una versión del reader anterior a la 1.1.0, que es la que pide el `scope` `machine2machine` sin client ID.
 
 El token pool no está en Redis: cada proceso tiene su pool de credenciales independiente. El rate limiter de datos sí es compartido.
 

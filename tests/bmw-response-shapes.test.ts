@@ -10,7 +10,7 @@ const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
 function client(options: { acquire?: (signal?: AbortSignal) => Promise<void> } = {}) {
-  const env = { BMW_API_CLIENT_ID: "test-client", BMW_API_CLIENT_SECRET: "test-secret", BMW_API_KEY: "test-api-key" };
+  const env = { BMW_API_CLIENT_ID: "test-client", BMW_API_CLIENT_SECRET: "test-secret" };
   const settings = loadConfig({ ...env, BMW_API_TIMEOUT_MS: "500", BMW_5XX_RETRY_WINDOW_MS: "1" });
   const tokenProvider = { getAccessToken: async () => "token", renewAccessToken: async () => "renewed" };
   const limiter = { acquire: options.acquire ?? (async () => undefined), report429: async () => ({ waitMs: 0, count: 1 }) };

@@ -39,7 +39,7 @@ La API queda publicada en `http://localhost:3004`; el worker no publica puertos.
 
 Para correr solo Redis y desarrollar API/worker directamente en el host, `docker compose up -d redis` sigue disponible; usa en ese caso `REDIS_URL=redis://127.0.0.1:6379`.
 
-BMW limita la API a 3 peticiones/s. El reader coordina el límite entre procesos por Redis y rota un pool de access tokens. Cada OID usa dos peticiones BMW; el máximo teórico es de unos 90 OID/min. Los 429 respetan `Retry-After` o esperan 500 ms; los errores de red y HTTP 502/503/504 se reintentan con backoff hasta `BMW_5XX_RETRY_WINDOW_MS` y, agotada la ventana, el request queda disponible para reanudación.
+La autenticación usa el servicio OAuth nuevo de BMW (client ID y secret en `BMW_API_CLIENT_ID` y `BMW_API_CLIENT_SECRET`; el client ID es también la API key). Para validar las credenciales antes de desplegar: `bun run check:bmw-auth` (ver `docs/bmw-api.md`). BMW limita la API a 3 peticiones/s. El reader coordina el límite entre procesos por Redis y rota un pool de access tokens. Cada OID usa dos peticiones BMW; el máximo teórico es de unos 90 OID/min. Los 429 respetan `Retry-After` o esperan 500 ms; los errores de red y HTTP 502/503/504 se reintentan con backoff hasta `BMW_5XX_RETRY_WINDOW_MS` y, agotada la ventana, el request queda disponible para reanudación.
 
 ## API
 

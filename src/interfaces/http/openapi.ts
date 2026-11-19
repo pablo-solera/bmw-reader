@@ -2,6 +2,8 @@ import { z } from "zod";
 import { generateOpenApiV1 } from "@pablosla/core-reader/contract/openapi";
 import { swaggerDocsHtml } from "@pablosla/core-reader/interfaces/http/express/docs";
 
+import { READER_VERSION } from "../../version.js";
+
 export const bmwSelectionSchema = z.object({
   series: z.string().min(1).optional(),
   model: z.string().min(1).optional(),
@@ -19,7 +21,7 @@ export const docsHtml = swaggerDocsHtml("BMW Reader API v1");
 export function buildBmwOpenApi(port: number) {
   return generateOpenApiV1({
     title: "BMW Reader API",
-    version: "1.0.0",
+    version: READER_VERSION,
     serverUrl: `http://localhost:${port}`,
     selectionSchemas: { BmwSelection: bmwSelectionSchema },
     paths: {
