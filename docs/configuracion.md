@@ -8,10 +8,9 @@
 | `PORT` | `3004` | Entero positivo. |
 | `REDIS_URL` | `redis://127.0.0.1:6379` | En Compose los servicios usan `redis://redis:6379`. |
 | `STATE_TTL_SECONDS` | `604800` | Entero positivo; estado y locks de typekey. |
-| `BMW_API_ACCESS_TOKEN_URL` | `https://auth.bmwgroup.com/auth/oauth2/machine2machine/access_token` | URL OAuth. |
-| `BMW_API_CLIENT_ID` | vacío | Credencial requerida para uso BMW. |
-| `BMW_API_CLIENT_SECRET` | vacío | Secreto; no loguearlo. |
-| `BMW_API_KEY` | vacío | API key requerida; no loguearla. |
+| `BMW_API_ACCESS_TOKEN_URL` | `https://emea.prod.alpha.sso.bmwgroup.com/auth/oauth2/realms/root/realms/alpha/access_token` | URL OAuth del servicio de autenticación de BMW. Normalmente no hace falta definirla. |
+| `BMW_API_CLIENT_ID` | vacío | Client ID entregado por BMW; requerido. También es la API key (`x-apikey`) y de él sale el `scope` (`machine2machine client_<id>`). |
+| `BMW_API_CLIENT_SECRET` | vacío | Client secret; requerido. No loguearlo. |
 | `BMW_API_BASE_URL` | `https://apim.bmwgroup.com/aftersales/flatrates/v1` | API Flat Rates. |
 | `BMW_VEHICLE_ID_BASE_URL` | `https://apim.bmwgroup.com/aftersales/vehicle-identification/type-research/v1` | Vehicle Type Research. |
 | `BMW_API_TIMEOUT_MS` | `10000` | Timeout por llamada de BMW y token. |

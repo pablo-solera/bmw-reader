@@ -5,6 +5,7 @@
 - BMW's documented global limit is 3 req/s. `src/infrastructure/bmw/rate-limit.ts` configures the core shared Redis rate limiter (reservoir) so `bmw-reader` processes in the deployment cannot exceed the configured rate. `BMW_RATE_LIMIT_PER_SEC` may be raised experimentally only with awareness that credentials are shared with production; traffic from other applications is outside the Redis limiter.
 - API inputs are validated by the shared `@pablosla/core-reader` v1 contract and BMW-specific Zod schemas.
 - Internal request states use `@pablosla/core-reader`'s `RequestStatus` as the source of truth; persist queue references as `queueJobId` and per-typekey details as `typekeySummary`.
+- BMW authentication: client-credentials against the BMW authentication service (`emea.prod.alpha.sso.bmwgroup.com`), credentials in the form body, scope `machine2machine client_<client ID>`. The client ID is also the `x-apikey`, so there is no separate API-key setting. Validate credentials with `bun run check:bmw-auth`.
 - BMW API requests use `typeCode` for all four data endpoints.
 - 404s are treated as empty collections. Transient retries are bounded. Preserve the raw response and API response fields, including `displayType` and every `catalogPaths` value.
 - Preserve the S3 typekey layout. The `{typekey}_completed.json` marker is a core manifest v2 (`buildExtractionManifest`, written last; BMW content under `details`); v1 markers already stored are still accepted via `parseExtractionManifest`. `bmw-transformer` consumes them directly.
