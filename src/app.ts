@@ -6,6 +6,7 @@ import { createV1Router } from "@pablosla/core-reader/interfaces/http/express/v1
 import { readerErrorMiddleware, readerNotFoundMiddleware } from "@pablosla/core-reader/interfaces/http/express/error-middleware";
 import { bmwSelectionSchema } from "./interfaces/http/openapi.js";
 import { toBmwRequestSummary } from "./interfaces/http/state-mapper.js";
+import { READER_VERSION } from "./version.js";
 import type { AppDependencies } from "./interfaces/http/app-dependencies.js";
 
 export function createApp(dependencies: AppDependencies): Express {
@@ -31,7 +32,7 @@ export function createApp(dependencies: AppDependencies): Express {
   });
   const v1Router = createV1Router({
     reader: "bmw",
-    version: "1.0.0",
+    version: READER_VERSION,
     manufacturers: ["BMW", "MINI"],
     capabilities: {
       labours: { create: true, list: true, cancel: true, resume: true, download: true },

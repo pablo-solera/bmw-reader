@@ -9,6 +9,7 @@ import { validateLabourInput } from "../src/domain/labour/validation.js";
 import { ConflictError, NotAvailableError, NotFoundError, ValidationError } from "@pablosla/core-reader/domain/errors";
 import type { AppDependencies } from "../src/interfaces/http/app-dependencies.js";
 import { checkV1HttpConformance } from "@pablosla/core-reader/testing/conformance";
+import packageJson from "../package.json" with { type: "json" };
 
 async function withServer(run: (baseUrl: string) => Promise<void>, modelOptions: AppDependencies["modelOptions"] = async () => ({ manufacturer: "BMW", appliedFilters: {}, filters: [], models: [], complete: false }), overrides: Partial<AppDependencies> = {}) {
   const fakeJob = { requestId: "00000000-0000-4000-8000-000000000001", status: "queued" as const };
@@ -42,7 +43,7 @@ describe("BMW v1 HTTP contract", () => {
     await withServer(async baseUrl => {
       const info = await fetch(`${baseUrl}/v1/info`);
       expect(info.status).toBe(200);
-      expect(await info.json()).toMatchObject({ reader: "bmw", contractVersion: "1.0.0", capabilities: { labours: { download: true }, parts: { create: false }, models: { options: true, availability: true }, archive: { labours: true } } });
+      expect(await info.json()).toMatchObject({ reader: "bmw", version: packageJson.version, contractVersion: "1.0.0", capabilities: { labours: { download: true }, parts: { create: false }, models: { options: true, availability: true }, archive: { labours: true } } });
       expect((await fetch(`${baseUrl}/health`)).status).toBe(200);
       expect((await fetch(`${baseUrl}/labours`)).status).toBe(404);
       expect(await (await fetch(`${baseUrl}/labours`)).json()).toMatchObject({ error: { code: "NOT_FOUND" } });
