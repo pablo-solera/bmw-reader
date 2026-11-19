@@ -23,3 +23,9 @@ export function createBmwTokenRequest(settings: TokenSettings, fetchImpl?: typeo
     })();
   };
 }
+
+/** The token-introspection endpoint sits next to the token endpoint of the BMW authentication service. */
+export function bmwIntrospectUrl(tokenUrl: string) {
+  if (!/\/access_token$/.test(tokenUrl)) throw new Error("The token URL must end in /access_token");
+  return tokenUrl.replace(/\/access_token$/, "/introspect");
+}

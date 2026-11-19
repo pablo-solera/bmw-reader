@@ -13,6 +13,7 @@
     "test": "bun test",
     "test:integration": "bun run scripts/run-integration-tests.ts",
     "typecheck": "tsc --noEmit",
+    "check:bmw-auth": "bun run scripts/check-bmw-auth.ts",
     "check:peers": "core-reader-check-peers"
   },
   "dependencies": {

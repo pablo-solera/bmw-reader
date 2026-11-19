@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test, afterEach } from "bun:test";
 import { TokenError } from "@pablosla/core-reader/infrastructure/auth/token-pool";
 import { loadConfig, requireBmwCredentials } from "../src/config.js";
-import { createBmwTokenRequest } from "../src/infrastructure/bmw/token-request.js";
+import { bmwIntrospectUrl, createBmwTokenRequest } from "../src/infrastructure/bmw/token-request.js";
 import { BmwClient } from "../src/infrastructure/bmw/client.js";
 
 const CLIENT_ID = "11111111-2222-3333-4444-555555555555";
@@ -81,6 +81,13 @@ describe("BMW token request", () => {
     const request = createBmwTokenRequest(loadConfig({}), (async () => { called = true; return Response.json({}); }) as unknown as typeof fetch);
     expect(() => request()).toThrow("BMW_API_CLIENT_ID and BMW_API_CLIENT_SECRET are required");
     expect(called).toBe(false);
+  });
+});
+
+describe("BMW token introspection URL", () => {
+  test("is derived from the token URL", () => {
+    expect(bmwIntrospectUrl(loadConfig({}).BMW_API_ACCESS_TOKEN_URL)).toBe("https://emea.prod.alpha.sso.bmwgroup.com/auth/oauth2/realms/root/realms/alpha/introspect");
+    expect(() => bmwIntrospectUrl("https://example.test/token")).toThrow("/access_token");
   });
 });
 
