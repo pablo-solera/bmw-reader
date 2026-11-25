@@ -30,10 +30,10 @@ export function createBmwContainer(settings: AppConfig = loadConfig(process.env)
   const rateLimiter = createBmwRateLimiter(redis, settings, logger);
   const tokenProvider = createAccessTokenProvider(new AccessTokenPool(settings.BMW_API_TOKEN_POOL_SIZE, createBmwTokenRequest(settings)));
   const objectStorage = createBmwObjectStorage(settings, undefined, logger);
-  const progressStore = new RedisTypekeyProgressStore(redis, settings.STATE_TTL_SECONDS, settings.S3_BUCKET, settings.BMW_API_LANGUAGE);
+  const progressStore = new RedisTypekeyProgressStore(redis, settings.STATE_TTL_SECONDS, settings.S3_BUCKET, settings.API_LANGUAGE);
   const createBmwClient = (overrides: BmwClientOverrides = {}) => new BmwClient({
     settings,
-    language: overrides.language ?? settings.BMW_API_LANGUAGE,
+    language: overrides.language ?? settings.API_LANGUAGE,
     onRateLimitChange: overrides.onRateLimitChange,
     cancelSignal: overrides.cancelSignal,
     tokenProvider,
@@ -59,13 +59,13 @@ export function createBmwContainer(settings: AppConfig = loadConfig(process.env)
       const normalized = normalizeTypeResearchResponse(raw);
       return { availableFilters: normalized.availableFilters as Record<string, unknown>, typekeys: normalized.typekeys, raw: normalized.raw };
   };
-  const modelOptions = createParsedModelOptionsHandler(discoverModelOptions, key => redis.get(key), (key, value, expiry, ttl) => redis.set(key, value, expiry, ttl));
+  const modelOptions = createParsedModelOptionsHandler(discoverModelOptions, key => redis.get(key), (key, value, expiry, ttl) => redis.set(key, value, expiry, ttl), settings.API_LANGUAGE);
   const app = createApp({
     readyChecks: { redis: () => redis.ping().then(() => undefined), s3: objectStorage.checkBucket, worker: jobs.readyCheck },
     openApi: buildBmwOpenApi(settings.PORT),
     docsHtml,
     modelOptions,
-    typekeyAvailability: query => getTypekeyAvailabilityUseCase(parseTypekeyAvailabilityQuery(query), { modelOptions, check: availability.check }),
+    typekeyAvailability: query => getTypekeyAvailabilityUseCase(parseTypekeyAvailabilityQuery(query, settings.API_LANGUAGE), { modelOptions, check: availability.check }),
     createLabour: jobs.enqueueLabour,
     listLabours: jobs.listLabours,
     getState: jobs.state,

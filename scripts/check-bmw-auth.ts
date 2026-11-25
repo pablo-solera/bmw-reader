@@ -70,7 +70,7 @@ const redis = createRedisClient(settings.REDIS_URL, { maxRetriesPerRequest: null
 try {
   const logger = createJsonLogger();
   const tokenProvider = createAccessTokenProvider(new AccessTokenPool(settings.BMW_API_TOKEN_POOL_SIZE, createBmwTokenRequest(settings)));
-  const client = new BmwClient({ settings, language: settings.BMW_API_LANGUAGE, tokenProvider, rateLimiter: createBmwRateLimiter(redis, settings, logger) });
+  const client = new BmwClient({ settings, language: settings.API_LANGUAGE, tokenProvider, rateLimiter: createBmwRateLimiter(redis, settings, logger) });
   const step = async <T>(label: string, run: () => Promise<T>, describe: (value: T) => string) => {
     try { ok(`${label}: ${describe(await run())}`); }
     catch (error) { fail(`${label}: ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`); }

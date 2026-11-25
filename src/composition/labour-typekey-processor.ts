@@ -60,7 +60,7 @@ export function createLabourTypekeyProcessor(dependencies: ProcessorDependencies
           const entry = labour.typekeys[labourIndex]!;
           const series = resolveModelSeries(entry.series, labour.series);
           const typekeyInput: TypekeyExtractionInput = { manufacturer: labour.manufacturer, series, model: entry.model ?? labour.model ?? "", family: entry.family, axCode: labour.axCode, edition: labour.edition ?? labour.date, language: labour.language };
-          const client = createBmwClient({ language: labour.language ?? config.BMW_API_LANGUAGE, onRateLimitChange: async event => {
+          const client = createBmwClient({ language: labour.language ?? config.API_LANGUAGE, onRateLimitChange: async event => {
             if (event.recovered) {
               const current = await state(id);
               if (current && (current.status === "running" || current.status === "rate_limited")) {
@@ -76,7 +76,7 @@ export function createLabourTypekeyProcessor(dependencies: ProcessorDependencies
           }, cancelSignal: controller.signal });
           await updateState(id, { status: "running", stage: `${entry.typekey}:preparing` });
           logger.info("typekey_started", { requestId: id, typekey: entry.typekey, index: labourIndex });
-          const cachedClient = withCachedCatalog(client, catalogCache, labour.language ?? config.BMW_API_LANGUAGE);
+          const cachedClient = withCachedCatalog(client, catalogCache, labour.language ?? config.API_LANGUAGE);
           return fetchTypekey({ client: cachedClient, input: typekeyInput, typekey: entry.typekey, requestId: id, date: baseExtractionDate(labour.date), onProgress, resume: true, shouldStop: () => isWorkerShuttingDown() || controller.signal.aborted, forceRestart });
         },
         state: { get: state, update: updateState, finish: finishLabour },

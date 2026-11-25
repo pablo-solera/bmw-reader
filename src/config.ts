@@ -14,7 +14,7 @@ const envSchema = z.object({
   BMW_API_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
   BMW_MODEL_OPTIONS_RATE_LIMIT_WAIT_MS: z.coerce.number().int().positive().default(2000),
   BMW_API_TOKEN_POOL_SIZE: z.coerce.number().int().positive().max(10).default(10),
-  BMW_API_LANGUAGE: z.string().default("en-GB"),
+  API_LANGUAGE: z.string().default("en-GB"),
   BMW_RATE_LIMIT_PER_SEC: z.coerce.number().int().positive().max(20).default(3),
   BMW_RATE_LIMIT_MAX_COOLDOWN_MS: z.coerce.number().int().positive().default(1800000),
   BMW_RATE_LIMIT_MIN_TIME_MS: z.coerce.number().int().nonnegative().default(25),
