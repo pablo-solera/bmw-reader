@@ -24,7 +24,7 @@ Parámetros query:
 | `modelSeries` | string opcional | Serie/model series. |
 | `developmentCode` | string opcional | Código de desarrollo. |
 | `filterByType` | string opcional | Continúa la exploración por typekey. No se combina con marca efectiva, serie ni development code. |
-| `language` | string | `en-GB`. |
+| `language` | string | Por defecto `API_LANGUAGE` (`en-GB`). |
 | `includeRaw` | `true` / `false` | Default `false`; `true` añade la respuesta BMW sin modificar. |
 
 `filterByType` está pensado para la consulta progresiva y se utiliza aislado de los otros filtros. La combinación inválida responde 400. El resultado incluye `manufacturer`, `appliedFilters`, `filters`, `models`, `complete` y opcionalmente `raw`. Cada modelo devuelve atributos del registro BMW y una `selection` utilizable como base para `POST /v1/labours`. Para que la selección pueda validarse, debe aportar `series` (en el query de descubrimiento o en cada typekey) y una `family` válida.
@@ -33,7 +33,7 @@ La caché Redis es de 24 horas y se separa por los parámetros normalizados. En 
 
 ### `GET /v1/models/availability`
 
-Indica si BMW Flat Rates tiene tiempos para un typekey antes de pedirlo. Parámetros: `brand` (`BMW` por defecto o `MINI`). Obligatorios: `typekey` (4 caracteres `[A-Z0-9]`), `series` (por ejemplo `6'`) y `developmentCode` (por ejemplo `F13`); `language` es opcional (`en-GB`).
+Indica si BMW Flat Rates tiene tiempos para un typekey antes de pedirlo. Parámetros: `brand` (`BMW` por defecto o `MINI`). Obligatorios: `typekey` (4 caracteres `[A-Z0-9]`), `series` (por ejemplo `6'`) y `developmentCode` (por ejemplo `F13`); `language` es opcional (por defecto `API_LANGUAGE`, `en-GB`).
 
 ```json
 { "typekey": "6J02", "status": "unavailable", "code": "CGWATB0085", "suggestedTypekey": null,

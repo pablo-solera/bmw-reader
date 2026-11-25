@@ -8,7 +8,7 @@ const AVAILABILITY_CHECK_TIMEOUT_MS = 15_000;
 
 export type TypekeyAvailabilityDependencies = {
   redis: Pick<Redis, "get" | "set">;
-  settings: Pick<AppConfig, "BMW_API_LANGUAGE" | "BMW_MODEL_OPTIONS_RATE_LIMIT_WAIT_MS">;
+  settings: Pick<AppConfig, "API_LANGUAGE" | "BMW_MODEL_OPTIONS_RATE_LIMIT_WAIT_MS">;
   createBmwClient(overrides?: BmwClientOverrides): BmwClient;
 };
 
@@ -21,8 +21,8 @@ export function createTypekeyAvailability({ redis, settings, createBmwClient }: 
   };
   return {
     cache,
-    check: (typekey: string, language?: string) => checkTypekeyAvailability(typekey, language ?? settings.BMW_API_LANGUAGE, dependencies),
-    assertAvailable: (typekeys: string[], language?: string) => assertTypekeysAvailable(typekeys, language ?? settings.BMW_API_LANGUAGE, dependencies),
+    check: (typekey: string, language?: string) => checkTypekeyAvailability(typekey, language ?? settings.API_LANGUAGE, dependencies),
+    assertAvailable: (typekeys: string[], language?: string) => assertTypekeysAvailable(typekeys, language ?? settings.API_LANGUAGE, dependencies),
   };
 }
 

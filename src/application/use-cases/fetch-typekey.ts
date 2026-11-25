@@ -19,7 +19,7 @@ export function flatRateFetchConcurrency(rateLimitPerSecond: number): number {
 
 export type FetchTypekeyServices = TypekeyArtifactStore & {
   progressStore: TypekeyProgressStore;
-  settings: { BMW_AW_SHEET_CONCURRENCY: number; BMW_API_LANGUAGE: string; BMW_5XX_RETRY_WINDOW_MS: number; BMW_RATE_LIMIT_PER_SEC: number };
+  settings: { BMW_AW_SHEET_CONCURRENCY: number; API_LANGUAGE: string; BMW_5XX_RETRY_WINDOW_MS: number; BMW_RATE_LIMIT_PER_SEC: number };
 };
 
 export type TypekeyProgressEvent = { stage: string; completed: number; total: number; detail?: string; failed?: number; hgs?: number };
@@ -227,7 +227,7 @@ async function fetchTypekey({
   const storedVersion = storedMarker === undefined ? undefined : parseExtractionManifest(storedMarker);
   const completedMarker = storedMarker === undefined ? undefined : readStoredMarker(storedMarker, {
     manufacturer: input.manufacturer, series, model: input.model ?? "", family: input.family, typekey, date: dateStamp(date), path: relativeRoot,
-    language: input.language ?? settings.BMW_API_LANGUAGE, requestId, axCode: input.axCode ?? null, edition: input.edition ?? null,
+    language: input.language ?? settings.API_LANGUAGE, requestId, axCode: input.axCode ?? null, edition: input.edition ?? null,
   }, storedVersion?.ok && storedVersion.version === 1 ? await folderFiles() : []);
   if (completedMarker) {
     const updated = addCompletedRequest(completedMarker, { requestId, axCode: input.axCode ?? null, edition: input.edition ?? null, at: new Date().toISOString(), reused: true });
@@ -246,7 +246,7 @@ async function fetchTypekey({
     await services.deletePrefix(root);
     await progressStore.clear(relativeRoot);
   }
-  await progressStore.initialize(relativeRoot, { requestId, axCode: input.axCode, edition: input.edition, language: input.language ?? settings.BMW_API_LANGUAGE, forceRestart });
+  await progressStore.initialize(relativeRoot, { requestId, axCode: input.axCode, edition: input.edition, language: input.language ?? settings.API_LANGUAGE, forceRestart });
   const canResume = resume;
   let rawCatalog: unknown;
   let catalogNeedsWrite = false;

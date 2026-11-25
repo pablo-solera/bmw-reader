@@ -58,7 +58,7 @@ export async function getTypekeyAvailabilityUseCase(request: TypekeyRequest, dep
   return report;
 }
 
-export function parseTypekeyAvailabilityQuery(query: Record<string, unknown>): TypekeyRequest {
+export function parseTypekeyAvailabilityQuery(query: Record<string, unknown>, defaultLanguage = "en-GB"): TypekeyRequest {
   const read = (name: string) => {
     const value = query[name];
     if (value !== undefined && typeof value !== "string") throw new ValidationError(`${name} must be provided exactly once`);
@@ -68,7 +68,7 @@ export function parseTypekeyAvailabilityQuery(query: Record<string, unknown>): T
   const typekey = read("typekey");
   const series = read("series");
   const developmentCode = read("developmentCode");
-  const language = read("language") ?? "en-GB";
+  const language = read("language") ?? defaultLanguage;
   if (brand !== "BMW" && brand !== "MINI") throw new ValidationError("brand must be BMW or MINI");
   if (!typekey || !/^[A-Z0-9]{4}$/.test(typekey)) throw new ValidationError("typekey must be four characters [A-Z0-9]");
   if (!series) throw new ValidationError("series is required");
