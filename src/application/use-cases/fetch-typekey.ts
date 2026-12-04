@@ -2,7 +2,8 @@ import type { BmwLabourApi } from "../ports/bmw-labour-api.js";
 import type { TypekeyArtifactStore } from "../ports/typekey-artifact-store.js";
 import type { TypekeyProgressStore } from "../ports/typekey-progress-store.js";
 import { parseExtractionManifest, type ExtractionManifest } from "@pablosla/core-reader/contract/manifest";
-import { addCompletedRequest, buildTypekeyManifest, isEmptyMarker, readStoredMarker } from "../../domain/labour/typekey-completion.js";
+import { addCompletedRequest, buildTypekeyManifest, isEmptyMarker, markerLanguage, readStoredMarker } from "../../domain/labour/typekey-completion.js";
+import { ConflictError } from "@pablosla/core-reader/domain/errors";
 import { TypekeyCancelledByRequestError, TypekeyCatalogEmptyError, TypekeyOidFailuresError } from "../../domain/labour/errors.js";
 import { catalogItems, catalogHgNumbers, catalogProblem, flatrateGroups, findAwSheetGroups } from "../bmw/parse.js";
 import { normalizeModelSeries } from "../../domain/labour/series.js";
@@ -229,6 +230,11 @@ async function fetchTypekey({
     storedMarker = undefined;
   }
   const folderFiles = async () => (await services.listObjects(`${root}/`)).map(key => key.slice(root.length + 1));
+  const requestLanguage = input.language ?? settings.API_LANGUAGE;
+  const storedLanguage = storedMarker === undefined ? undefined : markerLanguage(storedMarker);
+  if (storedLanguage && storedLanguage !== requestLanguage) {
+    throw new ConflictError(`Typekey ${typekey} is already extracted for ${dateStamp(date)} in ${storedLanguage}; request ${requestLanguage} on another date or use the same language`, { typekey, date: dateStamp(date), extractedLanguage: storedLanguage, requestedLanguage: requestLanguage });
+  }
   const storedVersion = storedMarker === undefined ? undefined : parseExtractionManifest(storedMarker);
   const completedMarker = storedMarker === undefined ? undefined : readStoredMarker(storedMarker, {
     manufacturer: input.manufacturer, series, model: input.model ?? "", family: input.family, typekey, date: dateStamp(date), path: relativeRoot,
@@ -251,7 +257,10 @@ async function fetchTypekey({
     await services.deletePrefix(root);
     await progressStore.clear(relativeRoot);
   }
-  await progressStore.initialize(relativeRoot, { requestId, axCode: input.axCode, edition: input.edition, language: input.language ?? settings.API_LANGUAGE, forceRestart });
+  const progress = await progressStore.initialize(relativeRoot, { requestId, axCode: input.axCode, edition: input.edition, language: requestLanguage, forceRestart });
+  if (progress.language && progress.language !== requestLanguage) {
+    throw new ConflictError(`Typekey ${typekey} has a partial extraction in ${progress.language}; finish it in that language before requesting ${requestLanguage}`, { typekey, extractedLanguage: progress.language, requestedLanguage: requestLanguage });
+  }
   const canResume = resume;
   let rawCatalog: unknown;
   let catalogNeedsWrite = false;

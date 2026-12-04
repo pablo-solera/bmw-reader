@@ -1,4 +1,4 @@
-import { loadConfig, type AppConfig } from "../config.js";
+import { loadConfig, storageIdentity, type AppConfig } from "../config.js";
 import { createRedisClient } from "@pablosla/core-reader/infrastructure/redis/client";
 import { createBmwRateLimiter } from "../infrastructure/bmw/rate-limit.js";
 import { AccessTokenPool, createAccessTokenProvider } from "@pablosla/core-reader/infrastructure/auth/token-pool";
@@ -30,7 +30,7 @@ export function createBmwContainer(settings: AppConfig = loadConfig(process.env)
   const rateLimiter = createBmwRateLimiter(redis, settings, logger);
   const tokenProvider = createAccessTokenProvider(new AccessTokenPool(settings.BMW_API_TOKEN_POOL_SIZE, createBmwTokenRequest(settings)));
   const objectStorage = createBmwObjectStorage(settings, undefined, logger);
-  const progressStore = new RedisTypekeyProgressStore(redis, settings.STATE_TTL_SECONDS, settings.S3_BUCKET, settings.API_LANGUAGE);
+  const progressStore = new RedisTypekeyProgressStore(redis, settings.STATE_TTL_SECONDS, storageIdentity(settings), settings.API_LANGUAGE);
   const createBmwClient = (overrides: BmwClientOverrides = {}) => new BmwClient({
     settings,
     language: overrides.language ?? settings.API_LANGUAGE,

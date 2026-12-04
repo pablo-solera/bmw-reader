@@ -16,6 +16,7 @@ import { bmwIntrospectUrl, createBmwTokenRequest } from "../src/infrastructure/b
 const args = process.argv.slice(2);
 const withData = args.includes("--data");
 const typekey = args.find(arg => arg.startsWith("--typekey="))?.slice("--typekey=".length) ?? "CJ11";
+const redisHost = (url: string) => { try { return new URL(url).host; } catch { return "redis"; } };
 const mask = (value: unknown) => typeof value === "string" && value.length > 8 ? `${value.slice(0, 8)}…` : String(value ?? "-");
 const ok = (message: string) => console.log(`  ✓ ${message}`);
 const fail = (message: string): never => { console.error(`  ✗ ${message}`); process.exit(1); };
@@ -65,7 +66,7 @@ if (!withData) {
   process.exit(0);
 }
 
-console.log(`\n3. Data APIs (typekey ${typekey}, through the shared limiter of ${settings.REDIS_URL})`);
+console.log(`\n3. Data APIs (typekey ${typekey}, through the shared limiter of ${redisHost(settings.REDIS_URL)})`);
 const redis = createRedisClient(settings.REDIS_URL, { maxRetriesPerRequest: null });
 try {
   const logger = createJsonLogger();

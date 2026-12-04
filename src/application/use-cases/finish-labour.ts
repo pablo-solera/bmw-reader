@@ -3,7 +3,7 @@ import type { LabourInput } from "../../domain/labour/types.js";
 
 export type FinishLabourDependencies = {
   getState(requestId: string): Promise<LabourState | null>;
-  updateState(requestId: string, patch: Partial<LabourState>): Promise<LabourState | null>;
+  updateState(requestId: string, patch: Partial<LabourState>, ifMatches?: Partial<LabourState>): Promise<LabourState | null>;
   releaseTypekeyPaths(requestId: string, paths: string[]): Promise<void>;
   clearPaused(requestId: string): Promise<void>;
   now(): number;
@@ -16,8 +16,14 @@ export async function finishLabourUseCase(
   summaries: NonNullable<LabourState["typekeySummary"]>["typekeys"],
   dependencies: FinishLabourDependencies,
 ) {
-  const startedAt = Date.parse((await dependencies.getState(requestId))?.createdAt ?? new Date(dependencies.now()).toISOString());
-  await dependencies.updateState(requestId, {
+  const before = await dependencies.getState(requestId);
+  // A request that was cancelled while its last typekey finished stays cancelled.
+  if (before && (before.status === "cancelling" || before.status === "cancelled")) {
+    dependencies.info("extraction_finish_skipped", { requestId, status: before.status });
+    return { kind: "labour", requestId, durationMs: 0 };
+  }
+  const startedAt = Date.parse(before?.createdAt ?? new Date(dependencies.now()).toISOString());
+  const finished = await dependencies.updateState(requestId, {
     status: "completed",
     stage: "completed",
     progress: 100,
@@ -25,7 +31,11 @@ export async function finishLabourUseCase(
     errorCode: undefined,
     rateLimitInfo: undefined,
     typekeySummary: { typekeys: summaries, date: input.date, axCode: input.axCode },
-  });
+  }, before ? { status: before.status } : {});
+  if (!finished && before) {
+    dependencies.info("extraction_finish_skipped", { requestId, status: "changed" });
+    return { kind: "labour", requestId, durationMs: 0 };
+  }
   const completedState = await dependencies.getState(requestId);
   if (completedState?.typekeyPaths?.length) await dependencies.releaseTypekeyPaths(requestId, completedState.typekeyPaths);
   await dependencies.updateState(requestId, { typekeyPaths: undefined });

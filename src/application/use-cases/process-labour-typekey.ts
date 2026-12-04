@@ -1,3 +1,4 @@
+import { ApplicationError } from "@pablosla/core-reader/domain/errors";
 import type { LabourState } from "../../domain/labour/labour-state.js";
 import type { LabourInput } from "../../domain/labour/types.js";
 import { createLabourTypekeyJobId } from "../../domain/labour/labour-job-id.js";
@@ -12,7 +13,8 @@ export function isUnrecoverableTypekeyFailure(error: unknown) {
     error instanceof TypekeyOidFailuresError ||
     error instanceof TypekeyUnavailableError ||
     error instanceof TypekeyCatalogEmptyError ||
-    error instanceof TypekeyCancelledByRequestError
+    error instanceof TypekeyCancelledByRequestError ||
+    (error instanceof ApplicationError && error.code !== "UPSTREAM_ERROR" && error.code !== "UNAVAILABLE")
   );
 }
 
@@ -58,6 +60,12 @@ export async function processLabourTypekeyUseCase(
 ) {
   const entry = input.typekeys[index];
   if (!entry) throw new Error(`Missing model typekey at index ${index}`);
+  // A job that is delivered again after its request ended (for example a cancellation whose cleanup was still pending) must not run it again.
+  const existing = await dependencies.state.get(requestId);
+  if (existing && (existing.status === "cancelled" || existing.status === "completed")) {
+    dependencies.logger.info("labour_job_skipped_final_state", { requestId, status: existing.status });
+    return { kind: "skipped", requestId, status: existing.status };
+  }
   if (await dependencies.cancellation.isRequested(requestId)) {
     const current = await dependencies.state.get(requestId);
     if (current) await dependencies.cancellation.finalize(requestId, current);
@@ -96,7 +104,8 @@ export async function processLabourTypekeyUseCase(
       if (event.stage === "aw-sheet-details") dependencies.logger.info("typekey_progress", { requestId, typekey: entry.typekey, completed: event.completed, total: event.total, failed: event.failed ?? 0 });
       });
       progressQueue = update.catch(() => undefined);
-      return update;
+      // Progress is informative: a Redis blip while saving it must not fail the typekey that is being downloaded.
+      return update.catch(error => dependencies.logger.error("progress_update_failed", { requestId, typekey: entry.typekey, error: error instanceof Error ? error.message : String(error) }));
     });
 
     if (await dependencies.cancellation.isRequested(requestId)) {

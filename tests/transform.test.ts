@@ -257,14 +257,10 @@ describe("BMW extraction helpers", () => {
     const fake = {
       async get() { return value; },
       async set(_key: string, body: string) { value = body; },
-      async watch() { return "OK"; },
-      async unwatch() { return "OK"; },
-      multi() {
-        let staged = "";
-        return {
-          set(_key: string, body: string) { staged = body; return this; },
-          async exec() { value = staged; return [[null, "OK"]] as Array<[Error | null, unknown]>; },
-        };
+      async eval(_script: string, _keyCount: number, _key: string, expected: string, next: string) {
+        if (value !== expected) return 0;
+        value = next;
+        return 1;
       },
     };
     const store = new RedisStateStore(fake, id => `job:${id}`, 60);

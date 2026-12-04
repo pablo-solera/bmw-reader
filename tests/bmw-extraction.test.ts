@@ -18,16 +18,16 @@ afterEach(() => {
 });
 
 describe("BMW HTTP client and shared limiter", () => {
-  function client(options: { onRateLimitChange?: BmwClientOptions["onRateLimitChange"]; getAccessToken?: () => Promise<string>; retryWindowMs?: string } = {}) {
+  function client(options: { onRateLimitChange?: BmwClientOptions["onRateLimitChange"]; getAccessToken?: () => Promise<string>; renewAccessToken?: (rejected?: string) => Promise<string>; retryWindowMs?: string; rateLimitWindowMs?: string } = {}) {
     const env = {
       BMW_API_CLIENT_ID: "test-client",
       BMW_API_CLIENT_SECRET: "test-secret",
     };
-    const settings = loadConfig({ ...env, BMW_API_TIMEOUT_MS: "500", BMW_5XX_RETRY_WINDOW_MS: options.retryWindowMs ?? "1" });
+    const settings = loadConfig({ ...env, BMW_API_TIMEOUT_MS: "500", BMW_5XX_RETRY_WINDOW_MS: options.retryWindowMs ?? "1", ...(options.rateLimitWindowMs ? { BMW_RATE_LIMIT_RETRY_WINDOW_MS: options.rateLimitWindowMs } : {}) });
     let token = "token-one";
     const tokenProvider = {
       getAccessToken: options.getAccessToken ?? (async () => token),
-      renewAccessToken: async (rejected?: string) => { expect(rejected).toBe("token-one"); token = "token-two"; return token; },
+      renewAccessToken: options.renewAccessToken ?? (async (rejected?: string) => { expect(rejected).toBe("token-one"); token = "token-two"; return token; }),
     };
     const limiter = {
       acquire: async () => undefined,
@@ -76,6 +76,29 @@ describe("BMW HTTP client and shared limiter", () => {
     expect(seenTokens).toEqual(["Bearer token-one", "Bearer token-two"]);
   });
 
+  test("a 429 that keeps coming back ends as an exhausted window instead of holding the job forever", async () => {
+    const request = spyOn(globalThis, "fetch").mockResolvedValue(new Response("slow down", { status: 429 }));
+    const error = await client({ rateLimitWindowMs: "20" }).catalog("11EH").catch(value => value);
+    expect(error).toMatchObject({ name: "BmwApiError", status: 429, retryWindowExhausted: true, code: "UPSTREAM_ERROR" });
+    expect(request.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("a request timeout (408) is retried like a gateway error", async () => {
+    let calls = 0;
+    spyOn(globalThis, "fetch").mockImplementation((async () => ++calls === 1 ? new Response("timeout", { status: 408 }) : new Response(JSON.stringify([{ number: "001" }]), { status: 200 })) as unknown as typeof fetch);
+    expect(await client({ retryWindowMs: "60000" }).catalog("11EH")).toEqual([{ number: "001" }]);
+    expect(calls).toBe(2);
+  });
+
+  test("a transient failure while renewing the token after a 401 is retried inside the window", async () => {
+    let renewals = 0;
+    let calls = 0;
+    spyOn(globalThis, "fetch").mockImplementation((async () => ++calls === 1 ? new Response(null, { status: 401 }) : new Response(JSON.stringify([{ number: "001" }]), { status: 200 })) as unknown as typeof fetch);
+    const result = await client({ retryWindowMs: "60000", renewAccessToken: async () => { if (++renewals === 1) throw new TokenError("BMW token request failed: network", undefined); return "token-two"; } }).catalog("11EH");
+    expect(result).toEqual([{ number: "001" }]);
+    expect(renewals).toBe(1);
+  });
+
   test("marks a 5xx retry window as exhausted for the job policy", async () => {
     const request = spyOn(globalThis, "fetch").mockResolvedValue(new Response("upstream down", { status: 502 }));
     await expect(client().catalog("11EH")).rejects.toMatchObject({ name: "BmwApiError", retryWindowExhausted: true });
@@ -101,7 +124,7 @@ describe("BMW HTTP client and shared limiter", () => {
     expect(calls[0]?.script).toContain("ZRANGEBYSCORE");
     expect(calls[0]?.args[2]).toBe("interactive");
     expect(calls[0]?.script).toContain("redis.call('TIME')");
-    expect(calls[0]?.script).toContain("now - window_start >= 1000");
+    expect(calls[0]?.script).toContain("ZREMRANGEBYSCORE");
     expect(calls[0]?.script).toContain("priority * 10000000000000 + now");
     expect(await limiter.report429(1200)).toEqual({ waitMs: 500, count: 2 });
     expect(calls[2]?.keys).toEqual(["bmw-reader:rate:cooldown", "bmw-reader:rate:429-count", "bmw-reader:rate:last-log"]);
@@ -287,6 +310,13 @@ describe("typekey completion marker reuse", () => {
     expect(cleared).toEqual([root]);
   });
 
+  test("a marker extracted in another language is not reused: the request is refused with a conflict", async () => {
+    const { services } = setup(v1Marker);
+    const error = await createFetchTypekey(services)({ client: {} as never, input: { ...input, language: "de-DE" }, typekey: "11EH", requestId: "request-2", date: new Date("2026-10-09T00:00:00.000Z") }).catch(value => value);
+    expect(error).toMatchObject({ code: "CONFLICT", details: { extractedLanguage: "en-GB", requestedLanguage: "de-DE" } });
+    expect(isUnrecoverableTypekeyFailure(error)).toBe(true);
+  });
+
   test("reuses a version 2 marker without rewriting it for a request it already lists", async () => {
     const first = setup(v1Marker);
     await run(first.services, "request-2");
@@ -328,7 +358,7 @@ describe("typekeys with nothing to extract", () => {
       inklusivPositionen: async () => [], umfasstTexte: async () => [],
     }) as unknown as BmwClient;
     const run = (api: BmwClient, resume = false) => createFetchTypekey(services)({ client: api, input, typekey: "5991", requestId: "request-1", date, resume });
-    return { objects, deleted, calls, client, run };
+    return { objects, deleted, calls, client, run, services };
   }
 
   test("an empty, non-list or group-less catalogue fails with NOT_AVAILABLE and leaves no marker nor catalogue file", async () => {
@@ -349,6 +379,13 @@ describe("typekeys with nothing to extract", () => {
     const error = await run(client(withHg, { flatrateGroups: [{ flatrates: [] }] })).catch(value => value);
     expect(error).toMatchObject({ code: "NOT_AVAILABLE", problem: "no-labour-entries" });
     expect(objects.has(markerKey)).toBe(false);
+  });
+
+  test("a partial extraction in another language is not continued", async () => {
+    const { calls, client, services } = setup();
+    const error = await createFetchTypekey(services)({ client: client(withHg), input: { ...input, language: "de-DE" }, typekey: "5991", requestId: "request-1", date }).catch(value => value);
+    expect(error).toMatchObject({ code: "CONFLICT", details: { extractedLanguage: "en-GB", requestedLanguage: "de-DE" } });
+    expect(calls).toEqual([]);
   });
 
   test("a stored empty catalogue is not trusted when resuming", async () => {

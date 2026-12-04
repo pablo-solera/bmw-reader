@@ -9,7 +9,7 @@ import { isQueueJobPending } from "../ports/labour-queue.js";
 
 export type ResumeLabourDependencies = {
   getState(requestId: string): Promise<LabourState | null>;
-  updateState(requestId: string, patch: Partial<LabourState>): Promise<LabourState | null>;
+  updateState(requestId: string, patch: Partial<LabourState>, ifMatches?: Partial<LabourState>): Promise<LabourState | null>;
   isHeartbeatAlive(requestId: string): Promise<boolean>;
   workerIsActive(): Promise<boolean>;
   workerShuttingDown(): boolean;
@@ -56,14 +56,18 @@ export async function resumeLabourUseCase(requestId: string, dependencies: Resum
   const pathsToClaim = pendingInput.typekeys.map((_entry, index) => typekeyPathForJob(pendingInput, index)).filter((path): path is string => Boolean(path));
   const newClaims = pathsToClaim.length ? await dependencies.claimTypekeyPaths(requestId, pendingInput) : [];
   const claimedPaths = [...(current.typekeyPaths ?? []), ...newClaims];
-  await dependencies.updateState(requestId, { typekeyPaths: claimedPaths, status: "queued", stage: "queued", progress: current.progress ?? 0, error: undefined, errorCode: undefined, queueJobId: jobId });
-  await dependencies.clearPaused(requestId);
+  let stateChanged = false;
   try {
+    // Only the call that still sees the state it read may resume it; a second concurrent resume finds it already queued.
+    const resumed = await dependencies.updateState(requestId, { typekeyPaths: claimedPaths, status: "queued", stage: "queued", progress: current.progress ?? 0, error: undefined, errorCode: undefined, queueJobId: jobId }, { status: current.status, queueJobId: current.queueJobId });
+    if (!resumed) throw new ConflictError("Extraction changed while it was being resumed; try again", { requestId });
+    stateChanged = true;
+    await dependencies.clearPaused(requestId);
     const typekeyPaths = labourInput.typekeys.map((_entry, index) => typekeyPathForJob(labourInput, index)).filter((path): path is string => Boolean(path));
     await dependencies.queue.enqueue({ requestId, input: labourInput, index: resumeAt, runId, replacementAttempt: true, typekeyPaths }, jobId);
   } catch (error) {
-    await dependencies.updateState(requestId, { queueJobId: current.queueJobId, status: current.status, stage: current.stage, error: current.error, errorCode: current.errorCode });
-    if (newClaims.length) await dependencies.releaseTypekeyPaths(requestId, newClaims);
+    if (stateChanged) await dependencies.updateState(requestId, { queueJobId: current.queueJobId, status: current.status, stage: current.stage, error: current.error, errorCode: current.errorCode }, { queueJobId: jobId }).catch(() => undefined);
+    if (newClaims.length) await dependencies.releaseTypekeyPaths(requestId, newClaims).catch(() => undefined);
     throw error;
   }
   return { requestId, resumedAtTypekey: entries[resumeAt]?.typekey ?? entries[0]?.typekey, queue: dependencies.queueName };

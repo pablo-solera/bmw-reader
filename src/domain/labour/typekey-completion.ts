@@ -100,6 +100,14 @@ export function isEmptyMarker(raw: unknown): boolean {
   return counts?.hgs === 0 || counts?.awSheetOIDs === 0;
 }
 
+/** The language a stored marker was extracted in, when it records one. */
+export function markerLanguage(raw: unknown): string | undefined {
+  const parsed = parseExtractionManifest(raw);
+  if (!parsed.ok) return undefined;
+  const language = (parsed.manifest as { language?: unknown }).language;
+  return typeof language === "string" && language ? language : undefined;
+}
+
 export function manifestRequests(manifest: ExtractionManifest): TypekeyCompletedRequest[] {
   const requests = (manifest.details as { requests?: unknown } | undefined)?.requests;
   return Array.isArray(requests) ? requests as TypekeyCompletedRequest[] : [];
