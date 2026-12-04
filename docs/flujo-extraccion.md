@@ -39,7 +39,9 @@ Cada job refresca un heartbeat por request cada 5 s, renueva los locks de typeke
 5. **Checkpoint:** al completar un OID, inserta idempotentemente su ID en el set Redis y actualiza contadores. Las fallas OID se guardan por separado.
 6. **Completion marker:** solo si todos los OIDs se completaron, construye el marker compacto y lo escribe al final. Después borra progress Redis temporal.
 
-Un 404 de BMW cuenta como colección vacía. Una respuesta detalle vacía o que no sea array no crea el fichero de ese detalle. Un typekey con cero OIDs puede completarse con marker de cero objetos de detalle.
+Un 404 de BMW cuenta como colección vacía en el cliente. Una respuesta detalle vacía o que no sea array no crea el fichero de ese detalle.
+
+Un typekey sin nada que extraer no se completa: si el catálogo está vacío, no es una lista o no tiene grupos HG válidos, o si los grupos no tienen ningún awSheetOID, falla con `NOT_AVAILABLE` ("no se extraerá ningún dato") y no escribe `{typekey}_completed.json`. El `POST /labours` lo detecta antes de encolar y responde 422 con `details.typekeys[].code = "EMPTY_CATALOG"`. Un marker ya guardado con 0 grupos o 0 awSheetOIDs (escrito por versiones anteriores) no se reutiliza: se borra la carpeta del typekey y se vuelve a extraer.
 
 ## 5. Progreso, resultado y encadenamiento
 

@@ -2,9 +2,9 @@ import type { BmwLabourApi } from "../ports/bmw-labour-api.js";
 import type { TypekeyArtifactStore } from "../ports/typekey-artifact-store.js";
 import type { TypekeyProgressStore } from "../ports/typekey-progress-store.js";
 import { parseExtractionManifest, type ExtractionManifest } from "@pablosla/core-reader/contract/manifest";
-import { addCompletedRequest, buildTypekeyManifest, readStoredMarker } from "../../domain/labour/typekey-completion.js";
-import { TypekeyCancelledByRequestError, TypekeyOidFailuresError } from "../../domain/labour/errors.js";
-import { catalogItems, catalogHgNumbers, flatrateGroups, findAwSheetGroups } from "../bmw/parse.js";
+import { addCompletedRequest, buildTypekeyManifest, isEmptyMarker, readStoredMarker } from "../../domain/labour/typekey-completion.js";
+import { TypekeyCancelledByRequestError, TypekeyCatalogEmptyError, TypekeyOidFailuresError } from "../../domain/labour/errors.js";
+import { catalogItems, catalogHgNumbers, catalogProblem, flatrateGroups, findAwSheetGroups } from "../bmw/parse.js";
 import { normalizeModelSeries } from "../../domain/labour/series.js";
 import { relativeTypekeyPath } from "../typekey-path.js";
 import type { TypekeyExtractionInput, LabourState } from "../../domain/labour/labour-state.js";
@@ -222,7 +222,12 @@ async function fetchTypekey({
   const relativeRoot = relativeTypekeyPath("BMW", input.manufacturer, series, input.family, dateStamp(date), typekey);
   const root = services.objectKey(...relativeRoot.split("/"));
   const completionKey = `${root}/${typekey}_completed.json`;
-  const storedMarker = await services.getJsonIfExists<unknown>(completionKey);
+  let storedMarker = await services.getJsonIfExists<unknown>(completionKey);
+  if (storedMarker !== undefined && isEmptyMarker(storedMarker)) {
+    await services.deletePrefix(root);
+    await progressStore.clear(relativeRoot);
+    storedMarker = undefined;
+  }
   const folderFiles = async () => (await services.listObjects(`${root}/`)).map(key => key.slice(root.length + 1));
   const storedVersion = storedMarker === undefined ? undefined : parseExtractionManifest(storedMarker);
   const completedMarker = storedMarker === undefined ? undefined : readStoredMarker(storedMarker, {
@@ -252,14 +257,17 @@ async function fetchTypekey({
   let catalogNeedsWrite = false;
   if (canResume) {
     rawCatalog = await services.getJsonIfExists<unknown>(`${root}/${typekey}_catalog.json`);
-    if (rawCatalog === undefined) { rawCatalog = await client.catalog(typekey); catalogNeedsWrite = true; }
+    if (rawCatalog === undefined || catalogProblem(rawCatalog)) { rawCatalog = await client.catalog(typekey); catalogNeedsWrite = true; }
   } else { rawCatalog = await client.catalog(typekey); catalogNeedsWrite = true; }
+  const problem = catalogProblem(rawCatalog);
+  if (problem) throw new TypekeyCatalogEmptyError(typekey, problem);
   const catalog = catalogItems(rawCatalog);
   if (catalogNeedsWrite) await services.putJson(`${root}/${typekey}_catalog.json`, rawCatalog);
   const hgs = catalogHgNumbers(catalog);
   await onProgress?.({ stage: "catalog", completed: 1, total: 1, detail: `${hgs.length} HG groups found`, hgs: hgs.length });
   const groupsByHg = await loadFlatRateGroups(client, typekey, hgs, root, canResume, services, onProgress);
   const awSheets = findAwSheetGroups(groupsByHg);
+  if (awSheets.size === 0) throw new TypekeyCatalogEmptyError(typekey, "no-labour-entries");
   const generatedManifest = Object.fromEntries([...awSheets].map(([oid, groups]) => [oid, { groups: [...groups] }]));
   const storedManifest = await services.getJsonIfExists<Record<string, { groups: string[] }>>(`${root}/${typekey}_awSheetOIDsAndGroups.json`);
   if (!storedManifest) await services.putJson(`${root}/${typekey}_awSheetOIDsAndGroups.json`, generatedManifest);

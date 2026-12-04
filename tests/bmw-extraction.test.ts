@@ -6,7 +6,9 @@ import { createBmwRateLimiter } from "../src/infrastructure/bmw/rate-limit.js";
 import { loadConfig } from "../src/config.js";
 import type { TypekeyProgressStore } from "../src/application/ports/typekey-progress-store.js";
 import type { TypekeyExtractionInput } from "../src/domain/labour/labour-state.js";
-import { parseExtractionManifest } from "@pablosla/core-reader/contract/manifest";
+import { buildExtractionManifest, parseExtractionManifest } from "@pablosla/core-reader/contract/manifest";
+import { TypekeyCatalogEmptyError, errorCodeOf } from "../src/domain/labour/errors.js";
+import { isUnrecoverableTypekeyFailure } from "../src/application/use-cases/process-labour-typekey.js";
 import { mapConcurrent } from "@pablosla/core-reader/shared/concurrency";
 
 const originalFetch = globalThis.fetch;
@@ -292,5 +294,80 @@ describe("typekey completion marker reuse", () => {
     const { objects, services } = setup(upgraded);
     await run(services, "request-2");
     expect(objects.get(markerKey)).toBe(upgraded);
+  });
+});
+
+describe("typekeys with nothing to extract", () => {
+  const root = "BMW/BMW/labour/7/G70/20261009/5991";
+  const markerKey = `${root}/5991_completed.json`;
+  const input: TypekeyExtractionInput = { manufacturer: "BMW", series: "7'", family: "G70", edition: "20261009" };
+  const date = new Date("2026-10-09T00:00:00.000Z");
+  const withHg = [{ id: "1", number: "001", text: "Engine" }];
+
+  function setup(stored: Array<[string, unknown]> = []) {
+    const objects = new Map<string, unknown>(stored);
+    const deleted: string[] = [];
+    const metadata = (path: string) => ({ path, startedAt: "2026-10-09T00:00:00.000Z", requestId: "request-1", axCode: null, edition: null, language: "en-GB", inklusivPositionenFiles: 0, umfasstTexteFiles: 0 });
+    const progressStore: TypekeyProgressStore = {
+      initialize: async path => metadata(path), metadata: async path => metadata(path), completed: async () => [], failures: async () => ({}),
+      cancellationMarker: async () => null, recordCompleted: async () => true, recordFailed: async () => undefined, recordIncompleteFailure: async () => undefined, clear: async () => undefined,
+    };
+    const services: FetchTypekeyServices = {
+      settings: loadConfig({}), progressStore,
+      objectKey: (...parts) => parts.join("/"),
+      putJson: async (key, value) => { objects.set(key, value); },
+      putJsonCompact: async (key, value) => { objects.set(key, value); },
+      getJsonIfExists: async <T>(key: string) => objects.get(key) as T | undefined,
+      listObjects: async prefix => [...objects.keys()].filter(key => key.startsWith(prefix)),
+      deletePrefix: async prefix => { deleted.push(prefix); for (const key of [...objects.keys()]) if (key.startsWith(prefix)) objects.delete(key); return 0; },
+    };
+    const calls: string[] = [];
+    const client = (catalog: unknown, flatRates: unknown = { flatrateGroups: [{ flatrates: [{ awSheetOID: "OID-1" }] }] }) => ({
+      catalog: async () => { calls.push("catalog"); return catalog; },
+      flatRates: async () => { calls.push("flat-rates"); return flatRates; },
+      inklusivPositionen: async () => [], umfasstTexte: async () => [],
+    }) as unknown as BmwClient;
+    const run = (api: BmwClient, resume = false) => createFetchTypekey(services)({ client: api, input, typekey: "5991", requestId: "request-1", date, resume });
+    return { objects, deleted, calls, client, run };
+  }
+
+  test("an empty, non-list or group-less catalogue fails with NOT_AVAILABLE and leaves no marker nor catalogue file", async () => {
+    for (const [catalog, problem] of [[[], "empty"], [{ error: "x" }, "not-a-list"], [[{ id: "1", text: "no number" }], "no-parts-groups"]] as const) {
+      const { objects, calls, client, run } = setup();
+      const error = await run(client(catalog)).catch(value => value);
+      expect(error, problem).toBeInstanceOf(TypekeyCatalogEmptyError);
+      expect(error).toMatchObject({ code: "NOT_AVAILABLE", typekey: "5991", problem, message: "Typekey 5991 no tiene entradas en el catálogo de BMW Flat Rates: no se extraerá ningún dato" });
+      expect(errorCodeOf(error)).toBe("NOT_AVAILABLE");
+      expect(isUnrecoverableTypekeyFailure(error)).toBe(true);
+      expect(calls).toEqual(["catalog"]);
+      expect(objects.size).toBe(0);
+    }
+  });
+
+  test("a catalogue whose groups have no labour sheets fails and leaves no marker", async () => {
+    const { objects, run, client } = setup();
+    const error = await run(client(withHg, { flatrateGroups: [{ flatrates: [] }] })).catch(value => value);
+    expect(error).toMatchObject({ code: "NOT_AVAILABLE", problem: "no-labour-entries" });
+    expect(objects.has(markerKey)).toBe(false);
+  });
+
+  test("a stored empty catalogue is not trusted when resuming", async () => {
+    const { calls, client, run } = setup([[`${root}/5991_catalog.json`, []]]);
+    await run(client(withHg), true);
+    expect(calls[0]).toBe("catalog");
+  });
+
+  test("a marker with 0 groups or 0 sheets is purged and never reused", async () => {
+    for (const counts of [{ hgs: 0, awSheetOIDs: 0 }, { hgs: 3, awSheetOIDs: 0 }]) {
+      const empty = buildExtractionManifest({
+        schemaVersion: 2, manufacturer: "BMW", resource: "labour", unit: "5991", path: root, date: "20261009", requestId: "old",
+        startedAt: "2026-10-09T00:00:00.000Z", completedAt: "2026-10-09T00:00:01.000Z", durationMs: 1000, files: [{ name: "5991_catalog.json", role: "catalog" }],
+        counts: { ...counts, files: 1 }, details: { requests: [] },
+      });
+      const { deleted, calls, client, run } = setup([[markerKey, empty], [`${root}/5991_catalog.json`, []]]);
+      await expect(run(client([]))).rejects.toBeInstanceOf(TypekeyCatalogEmptyError);
+      expect(deleted).toEqual([root]);
+      expect(calls).toEqual(["catalog"]);
+    }
   });
 });

@@ -2,7 +2,7 @@ import type { LabourState } from "../../domain/labour/labour-state.js";
 import type { LabourInput } from "../../domain/labour/types.js";
 import { createLabourTypekeyJobId } from "../../domain/labour/labour-job-id.js";
 import { requestProgress, typekeyProgressFraction } from "../../domain/labour/progress.js";
-import { TypekeyCancelledByRequestError, TypekeyOidFailuresError, TypekeyUnavailableError, errorCodeOf } from "../../domain/labour/errors.js";
+import { TypekeyCancelledByRequestError, TypekeyCatalogEmptyError, TypekeyOidFailuresError, TypekeyUnavailableError, errorCodeOf } from "../../domain/labour/errors.js";
 
 export type TypekeyJobAttempt = { attemptsMade: number; attempts: number; id?: string };
 
@@ -11,6 +11,7 @@ export function isUnrecoverableTypekeyFailure(error: unknown) {
     ("retryWindowExhausted" in error && error.retryWindowExhausted === true) ||
     error instanceof TypekeyOidFailuresError ||
     error instanceof TypekeyUnavailableError ||
+    error instanceof TypekeyCatalogEmptyError ||
     error instanceof TypekeyCancelledByRequestError
   );
 }
@@ -132,7 +133,7 @@ export async function processLabourTypekeyUseCase(
     const unrecoverable = isUnrecoverableTypekeyFailure(error);
     const retrying = !unrecoverable && job.attemptsMade + 1 < job.attempts;
     const lastState = await dependencies.state.get(requestId);
-    await dependencies.state.update(requestId, { status: retrying ? "queued" : "failed", stage: retrying ? `${entry.typekey}:retrying` : "failed", progress: lastState?.progress ?? null, error: error instanceof Error ? error.message : String(error), errorCode: errorCodeOf(error) });
+    await dependencies.state.update(requestId, { status: retrying ? "queued" : "failed", stage: retrying ? `${entry.typekey}:retrying` : `${entry.typekey}:failed`, progress: lastState?.progress ?? null, error: error instanceof Error ? error.message : String(error), errorCode: errorCodeOf(error) });
     if (retrying && job.id) await dependencies.state.update(requestId, { queueJobId: job.id });
     if (!retrying) {
       const failedState = await dependencies.state.get(requestId);

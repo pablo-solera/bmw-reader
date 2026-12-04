@@ -92,6 +92,14 @@ export function buildTypekeyManifest(input: TypekeyManifestInput): ExtractionMan
   });
 }
 
+/** A marker that says 0 groups or 0 sheets: written by an earlier version when BMW had nothing to extract. It must never be reused. */
+export function isEmptyMarker(raw: unknown): boolean {
+  const parsed = parseExtractionManifest(raw);
+  if (!parsed.ok) return false;
+  const counts = (parsed.version === 2 ? parsed.manifest.counts : parsed.manifest) as Record<string, unknown> | undefined;
+  return counts?.hgs === 0 || counts?.awSheetOIDs === 0;
+}
+
 export function manifestRequests(manifest: ExtractionManifest): TypekeyCompletedRequest[] {
   const requests = (manifest.details as { requests?: unknown } | undefined)?.requests;
   return Array.isArray(requests) ? requests as TypekeyCompletedRequest[] : [];

@@ -25,7 +25,7 @@ El prefijo relativo sigue siendo:
 - `{typekey}_catalog.json`: respuesta original de `/catalog`.
 - `{hg}/{typekey}_{hg}.json`: respuesta original de flat rates para el HG.
 - `{typekey}_awSheetOIDsAndGroups.json`: índice derivado `OID → groups`; no sustituye el payload de BMW.
-- `{hg}/{oid}_inklusivpositionen.json` y `{hg}/{oid}_umfassttexte.json`: respuestas crudas no vacías para ese OID y HG. Un 404/array vacío no crea objeto.
+- `{hg}/{oid}_inklusivpositionen.json` y `{hg}/{oid}_umfassttexte.json`: respuestas crudas no vacías para ese OID y HG. Un 404/array vacío no crea objeto. `{typekey}_completed.json` nunca se escribe con 0 grupos o 0 awSheetOIDs.
 - `{typekey}_completed.json`: marker compacto que se escribe después de completar todos los OIDs y objetos. No se escribe en una extracción fallida o pausada. Un typekey sin OIDs puede completarse con counts en cero.
 
 El marker `{typekey}_completed.json` usa el **manifest v2** de `@pablosla/core-reader` (`contract/manifest`). Se escribe el último y su presencia es la señal que consume el transformer; no basta que existan archivos parciales. Forma:
