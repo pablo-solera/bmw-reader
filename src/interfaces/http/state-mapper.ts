@@ -1,7 +1,7 @@
 import type { Artifact, CreateRequest, RequestState, RequestSummary } from "@pablosla/core-reader/contract/v1";
 import type { ApplicationErrorCode } from "@pablosla/core-reader/domain/errors";
 import type { LabourState } from "../../domain/labour/labour-state.js";
-import { typekeyArtifacts } from "../../application/use-cases/fetch-typekey.js";
+import { typekeyArtifacts } from "../../application/typekey-artifacts.js";
 
 function bmwRequestFrom(value: LabourState): CreateRequest {
   const input = value.input;

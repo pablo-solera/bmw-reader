@@ -297,13 +297,3 @@ async function fetchTypekey({
   }
   return outcome;
 }
-
-export function typekeyArtifacts(input: TypekeyExtractionInput, summaries: NonNullable<LabourState["typekeySummary"]>["typekeys"], objectKeyFor: (...parts: string[]) => string, bucket: string) {
-  return summaries.flatMap(summary => {
-    const key = relativeTypekeyPath("BMW", input.manufacturer, summary.series ?? input.series ?? "", summary.family, input.date ?? new Date().toISOString().slice(0, 10).replace(/-/g, ""), summary.typekey);
-    return [
-      { name: summary.typekey, kind: "prefix" as const, primary: false, location: { bucket, key: objectKeyFor(...key.split("/")) } },
-      { name: `${summary.typekey}_completed.json`, kind: "file" as const, contentType: "application/json", primary: false, location: { bucket, key: objectKeyFor(...key.split("/"), `${summary.typekey}_completed.json`) } },
-    ];
-  });
-}
