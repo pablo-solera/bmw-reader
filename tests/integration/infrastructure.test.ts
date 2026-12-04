@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { createBmwContainer } from "../../src/composition/container.js";
-import { loadConfig } from "../../src/config.js";
+import { loadConfig, storageIdentity } from "../../src/config.js";
 import { createBmwRateLimiter } from "../../src/infrastructure/bmw/rate-limit.js";
 import type { LabourInput } from "../../src/domain/labour/types.js";
 
@@ -100,7 +100,7 @@ describe("Redis and RustFS characterization", () => {
     const current = await jobs.state(id);
     const path = current?.typekeyPaths?.[0];
     expect(path).toBeTruthy();
-    const lockHash = createHash("sha256").update(`${config.S3_BUCKET}\n${path}`).digest("hex");
+    const lockHash = createHash("sha256").update(`${storageIdentity(config)}\n${path}`).digest("hex");
     const lockKey = `bmw-reader:typekey-lock:${lockHash}`;
     expect(await redis.exists(lockKey)).toBe(1);
 
