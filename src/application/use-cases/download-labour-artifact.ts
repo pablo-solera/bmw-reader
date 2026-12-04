@@ -1,6 +1,6 @@
 import { ConflictError, NotFoundError, NotReadyError } from "@pablosla/core-reader/domain/errors";
 import type { LabourState } from "../../domain/labour/labour-state.js";
-import { typekeyArtifacts } from "./fetch-typekey.js";
+import { typekeyArtifacts } from "../typekey-artifacts.js";
 
 export type DownloadLabourArtifactDependencies = {
   getState(requestId: string): Promise<LabourState | null>;

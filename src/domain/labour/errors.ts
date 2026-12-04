@@ -1,9 +1,6 @@
 import { ApplicationError, ConflictError, NotAvailableError, UpstreamError, type ApplicationErrorCode } from "@pablosla/core-reader/domain/errors";
 
-/** The code of an application error, or INTERNAL_ERROR for anything else. */
-export function errorCodeOf(error: unknown): ApplicationErrorCode {
-  return error instanceof ApplicationError ? error.code : "INTERNAL_ERROR";
-}
+export { errorCodeOf } from "@pablosla/core-reader/domain/errors";
 
 export class TypekeyOidFailuresError extends UpstreamError {
   constructor(message: string) {
