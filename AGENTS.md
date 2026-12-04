@@ -9,6 +9,6 @@
 - BMW API requests use `typeCode` for all four data endpoints.
 - 404s are treated as empty collections. Transient retries are bounded. Preserve the raw response and API response fields, including `displayType` and every `catalogPaths` value.
 - Preserve the S3 typekey layout. The `{typekey}_completed.json` marker is a core manifest v2 (`buildExtractionManifest`, written last; BMW content under `details`); v1 markers already stored are still accepted via `parseExtractionManifest`. `bmw-transformer` consumes them directly.
-- Shared infrastructure comes from `@pablosla/core-reader` 0.7.0 (pinned exactly): Redis client, worker runtime/lock/healthcheck, `startApi`, token pool, rate limiter, request index, cursor, S3 (`createAwsObjectStorage`, archive), logger, cancellation flags and run heartbeat. Do not copy those here; improve them in `reader-core`.
+- Shared infrastructure comes from `@pablosla/core-reader` 0.7.2 (pinned exactly): Redis client, worker runtime/lock/healthcheck, `startApi`, token pool, rate limiter, request index, cursor, S3 (`createAwsObjectStorage`, archive), logger, cancellation flags and run heartbeat. Do not copy those here; improve them in `reader-core`.
 - The real `ApplicationError.code` of a failure is stored as `errorCode` and mapped to `error.code`; the default is `INTERNAL_ERROR`.
 - `/v1/info` advertises the extra routes through `capabilities.models.availability` and `capabilities.archive.labours`.
