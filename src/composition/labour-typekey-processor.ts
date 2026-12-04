@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { UnrecoverableError, type Job } from "bullmq";
 import type { RunHeartbeat } from "@pablosla/core-reader/infrastructure/redis/run-state";
+import { superviseRun } from "@pablosla/core-reader/infrastructure/redis/run-supervisor";
 import type { AppConfig } from "../config.js";
 import { resolveModelSeries } from "../domain/labour/series.js";
 import { baseExtractionDate } from "../domain/labour/validation.js";
@@ -45,16 +46,19 @@ export function createLabourTypekeyProcessor(dependencies: ProcessorDependencies
     const replacementAttempt = Boolean(job.data.replacementAttempt);
     const runId = jobRunId ?? randomUUID();
     const controller = new AbortController();
-    const heartbeatTimer = setInterval(() => {
-      void heartbeat.beat(requestId, runId).catch(error => logger.warn("heartbeat_failed", { requestId, error: error instanceof Error ? error.message : String(error) }));
-      void typekeyLocks.renew(requestId).catch(error => logger.warn("typekey_lock_renew_failed", { requestId, error: error instanceof Error ? error.message : String(error) }));
-      void cancellationFlags.isRequested(requestId).then(requested => { if (requested) controller.abort(); }).catch(error => logger.warn("cancel_flag_poll_failed", { requestId, error: error instanceof Error ? error.message : String(error) }));
-    }, 5000);
-    heartbeatTimer.unref?.();
-    await heartbeat.beat(requestId, runId);
+    const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+    // The first beat is awaited inside superviseRun before its timer starts, so a failure there leaves nothing running.
+    const run = await superviseRun({
+      requestId, runId, logger, intervalMs: 5000,
+      heartbeat: { beat: (id, owner) => { void typekeyLocks.renew(id).catch(error => logger.warn("typekey_lock_renew_failed", { requestId: id, error: message(error) })); return heartbeat.beat(id, owner); } },
+      cancellation: cancellationFlags,
+    });
+    run.signal.addEventListener("abort", () => controller.abort(), { once: true });
+    if (run.signal.aborted) controller.abort();
     activeCancellation.set(requestId, controller);
     try {
-      if (await cancellationFlags.isRequested(requestId)) controller.abort();
+      // Another run took over this request: stop without touching its state.
+      if (run.reason() === "replaced") return { kind: "stale", requestId };
       return await processLabourTypekeyUseCase({ attemptsMade: job.attemptsMade, attempts: Number(job.opts.attempts ?? 1), id: job.id ? String(job.id) : undefined }, requestId, input, index, runId, replacementAttempt, {
         async download(labour, labourIndex, id, _runId, forceRestart, onProgress) {
           const entry = labour.typekeys[labourIndex]!;
@@ -82,7 +86,7 @@ export function createLabourTypekeyProcessor(dependencies: ProcessorDependencies
         state: { get: state, update: updateState, finish: finishLabour },
         cancellation: {
           finalize: finalizeCancelledJob,
-          isRequested: async id => cancellationFlags.isRequested(id) || controller.signal.aborted,
+          isRequested: async id => (await cancellationFlags.isRequested(id)) || (controller.signal.aborted && run.reason() !== "replaced"),
           isCancelledError: error => error instanceof BmwRequestCancelledError,
         },
         worker: { isShuttingDown: isWorkerShuttingDown, addPaused, now: Date.now },
@@ -98,8 +102,11 @@ export function createLabourTypekeyProcessor(dependencies: ProcessorDependencies
           return error;
         },
       });
+    } catch (error) {
+      if (run.reason() === "replaced") { logger.warn("labour_run_replaced", { requestId, runId }); return { kind: "stale", requestId }; }
+      throw error;
     } finally {
-      clearInterval(heartbeatTimer);
+      run.stop();
       if (activeCancellation.get(requestId) === controller) activeCancellation.delete(requestId);
       await heartbeat.clear(requestId, runId);
     }

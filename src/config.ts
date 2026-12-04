@@ -1,6 +1,6 @@
 import { z } from "zod";
+import { withoutEmptyValues } from "@pablosla/core-reader/shared/env";
 
-const emptyToUndefined = (value: unknown) => value === "" ? undefined : value;
 const envSchema = z.object({
   HOST: z.string().default("127.0.0.1"),
   PORT: z.coerce.number().int().positive().default(3004),
@@ -20,7 +20,8 @@ const envSchema = z.object({
   BMW_RATE_LIMIT_MIN_TIME_MS: z.coerce.number().int().nonnegative().default(25),
   BMW_AW_SHEET_CONCURRENCY: z.coerce.number().int().positive().max(20).default(8),
   BMW_5XX_RETRY_WINDOW_MS: z.coerce.number().int().positive().default(600000),
-  S3_ENDPOINT: z.preprocess(emptyToUndefined, z.string().url().optional()),
+  BMW_RATE_LIMIT_RETRY_WINDOW_MS: z.coerce.number().int().positive().default(1800000),
+  S3_ENDPOINT: z.string().url().optional(),
   S3_REGION: z.string().default("us-east-1"),
   S3_ACCESS_KEY: z.string().default(""),
   S3_SECRET_ACCESS_KEY: z.string().default(""),
@@ -30,10 +31,14 @@ const envSchema = z.object({
   S3_AUTO_CREATE_BUCKET: z.enum(["true", "false"]).default("false"),
 });
 
+/** Where the files live: bucket and prefix. Redis locks and checkpoints are keyed by it so two deployments sharing a Redis but not an S3 location never block each other. */
+export const storageIdentity = (settings: Pick<AppConfig, "S3_BUCKET" | "S3_PREFIX">) => settings.S3_PREFIX ? `${settings.S3_BUCKET}/${settings.S3_PREFIX}` : settings.S3_BUCKET;
+
 export type AppConfig = z.infer<typeof envSchema> & { s3ForcePathStyle: boolean; s3AutoCreateBucket: boolean };
 
 export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
-  const raw = envSchema.parse(env);
+  // A blank line of .env.example (BMW_API_BASE_URL=, S3_BUCKET=) means "not set", so the default applies.
+  const raw = envSchema.parse(withoutEmptyValues(env));
   return { ...raw, s3ForcePathStyle: raw.S3_FORCE_PATH_STYLE === "true", s3AutoCreateBucket: raw.S3_AUTO_CREATE_BUCKET === "true" };
 }
 

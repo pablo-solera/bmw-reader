@@ -1,6 +1,6 @@
 # Configuración
 
-`src/config.ts` valida variables con Zod al construir el container. Los valores vacíos de `S3_ENDPOINT` se tratan como no definidos. `.env.example` es la plantilla; no se deben añadir credenciales reales al repositorio ni imprimir tokens/secretos.
+`src/config.ts` valida variables con Zod al construir el container. Cualquier variable vacía se trata como no definida, así que una línea en blanco de `.env.example` no anula el valor por defecto. `.env.example` es la plantilla; no se deben añadir credenciales reales al repositorio ni imprimir tokens/secretos.
 
 | Variable | Default | Límite / notas |
 |---|---|---|
@@ -18,7 +18,8 @@
 | `BMW_API_TOKEN_POOL_SIZE` | `10` | Entero 1–10. Pool en memoria por proceso. |
 | `API_LANGUAGE` | `en-GB` | Idioma por defecto de solicitudes. |
 | `BMW_RATE_LIMIT_PER_SEC` | `3` | Entero 1–20; el límite documentado de BMW es 3/s. No elevar sin evaluar credenciales/tráfico compartido. |
-| `BMW_RATE_LIMIT_MAX_COOLDOWN_MS` | `1800000` | Máximo de cooldown: 30 min. |
+| `BMW_RATE_LIMIT_MAX_COOLDOWN_MS` | `1800000` | Máximo de cooldown: 30 min. Sin `Retry-After`, el cooldown crece de forma exponencial hasta este máximo. |
+| `BMW_RATE_LIMIT_RETRY_WINDOW_MS` | `1800000` | Tiempo máximo que una misma petición puede seguir recibiendo 429 antes de fallar. |
 | `BMW_RATE_LIMIT_MIN_TIME_MS` | `25` | Mínima separación aplicada por script Redis. |
 | `BMW_AW_SHEET_CONCURRENCY` | `8` | Entero 1–20; OIDs en paralelo, no altera el rate limit. |
 | `BMW_5XX_RETRY_WINDOW_MS` | `600000` | Ventana máxima de reintentos de red/5xx: 10 min. |

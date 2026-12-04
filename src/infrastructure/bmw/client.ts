@@ -1,11 +1,12 @@
+import { UpstreamError } from "@pablosla/core-reader/domain/errors";
 import { requireBmwCredentials, type AppConfig } from "../../config.js";
 import { TokenError, type createAccessTokenProvider } from "@pablosla/core-reader/infrastructure/auth/token-pool";
 import { TYPEKEY_UNAVAILABLE_CODE, TypekeyUnavailableError } from "../../domain/labour/errors.js";
 import { exponentialRetryDelay, retryAfterMilliseconds, sleepWithSignal } from "@pablosla/core-reader/shared/retry";
 
 type Json = Record<string, unknown> | unknown[];
-class BmwApiError extends Error {
-  constructor(message: string, readonly status: number, readonly retryWindowExhausted = false) { super(message); this.name = "BmwApiError"; }
+class BmwApiError extends UpstreamError {
+  constructor(message: string, readonly status: number, readonly retryWindowExhausted = false) { super(message, { status }); this.name = "BmwApiError"; }
 }
 export const sleepUntil = (ms: number, signal?: AbortSignal) => sleepWithSignal(ms, signal).catch(() => { throw new BmwRequestCancelledError(); });
 export class BmwRequestCancelledError extends Error {
@@ -60,6 +61,7 @@ export class BmwClient {
     let attempt = 0;
     let transientStartedAt: number | undefined;
     let rateLimited = false;
+    let rateLimitedSince: number | undefined;
     for (;;) {
       if (this.cancelSignal?.aborted) throw new BmwRequestCancelledError();
       let waitTimeoutSignal: AbortSignal | undefined;
@@ -116,7 +118,16 @@ export class BmwClient {
       }
       if (response.status === 401 && retryAuth) {
         await response.body?.cancel();
-        await this.tokenProvider.renewAccessToken(token);
+        try { await this.tokenProvider.renewAccessToken(token); }
+        catch (error) {
+          if (this.cancelSignal?.aborted) throw new BmwRequestCancelledError();
+          if (!(error instanceof TokenError) || !error.transient) throw error;
+          transientStartedAt ??= Date.now();
+          const delay = transientRetryDelay(Date.now() - transientStartedAt, attempt, this.settings.BMW_5XX_RETRY_WINDOW_MS, 0, Math.random() * 1000);
+          if (delay === null) throw new BmwApiError(`BMW token renewal failed after retry window: ${error.message}`, 502, true);
+          await sleepUntil(delay, this.cancelSignal);
+          attempt++;
+        }
         retryAuth = false;
         continue;
       }
@@ -125,6 +136,9 @@ export class BmwClient {
         await response.body?.cancel();
         const details = await this.rateLimiter.report429(retryAfter, Object.fromEntries([...response.headers.entries()].filter(([key]) => /retry-after|rate|quota|limit|reset|date/i.test(key))));
         rateLimited = true;
+        rateLimitedSince ??= Date.now();
+        // A 429 that keeps coming back must not hold a job (and the shared credentials) forever.
+        if (Date.now() - rateLimitedSince >= this.settings.BMW_RATE_LIMIT_RETRY_WINDOW_MS) throw new BmwApiError(`BMW ${endpoint} kept answering HTTP 429 for ${this.settings.BMW_RATE_LIMIT_RETRY_WINDOW_MS}ms`, 429, true);
         await this.onRateLimitChange?.({ count: details.count, cooldownMs: details.waitMs, retryAfterMs: retryAfter });
         const retryDelay = retryAfter > 0 ? Math.min(this.settings.BMW_RATE_LIMIT_MAX_COOLDOWN_MS, retryAfter) : 500;
         if (rateLimitWaitTimeoutMs !== undefined && retryDelay > rateLimitWaitTimeoutMs) throw new BmwRateLimitWaitTimeoutError(rateLimitWaitTimeoutMs);
@@ -132,7 +146,7 @@ export class BmwClient {
         if (this.cancelSignal?.aborted) throw new BmwRequestCancelledError();
         continue;
       }
-      if ([502, 503, 504].includes(response.status)) {
+      if ([408, 502, 503, 504].includes(response.status)) {
         transientStartedAt ??= Date.now();
         const elapsed = Date.now() - transientStartedAt;
         const retryAfter = retryAfterMilliseconds(response.headers.get("retry-after"));

@@ -23,7 +23,7 @@ Debe mantenerse una réplica del worker. El lock en Redis rechaza otra instancia
 
 ## Logs
 
-La mayoría de eventos de proceso se emiten como JSON por stdout/stderr. Algunos eventos útiles: `worker_ready`, `worker_shutdown_started`, `worker_shutdown_complete`, `worker_singleton_lock_lost`, `api_listening`, `job_completed`, `job_failed`, `job_stalled_recovered`, `typekey_started`, `typekey_progress`, `typekey_completed`, `typekey_attempt_failed`, `typekey_failed`, `extraction_completed`, `extraction_cancelled`, `extraction_paused`, `bmw_rate_limited` y `s3_operation_slow`. El runtime del worker, el arranque de la API, el singleton lock, el healthcheck y el logger JSON vienen de `@pablosla/core-reader` 0.6.0.
+La mayoría de eventos de proceso se emiten como JSON por stdout/stderr. Algunos eventos útiles: `worker_ready`, `worker_shutdown_started`, `worker_shutdown_complete`, `worker_singleton_lock_lost`, `api_listening`, `job_completed`, `job_failed`, `job_stalled_recovered`, `typekey_started`, `typekey_progress`, `typekey_completed`, `typekey_attempt_failed`, `typekey_failed`, `extraction_completed`, `extraction_cancelled`, `extraction_paused`, `bmw_rate_limited` y `s3_operation_slow`. El runtime del worker, el arranque de la API, el singleton lock, el healthcheck y el logger JSON vienen de `@pablosla/core-reader` 0.7.0.
 
 Los logs no deben incluir bearer tokens, secretos OAuth, API keys ni credenciales S3. Los errores BMW pueden incluir texto de respuesta truncado a 300 caracteres; revisar que los mensajes upstream no contengan datos que la política operacional prohíba registrar.
 

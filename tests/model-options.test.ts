@@ -11,7 +11,7 @@ const raw = {
     invalid: "not-an-array",
   },
   typekeys: [
-    { typeCode: "11EH", baseType: "G70", displayTerm: "740i", model: "740i", displayType: "Sedan", catalogPaths: ["a", "b"] },
+    { typeCode: "11EH", baseType: "11EH", developmentCode: "G70", displayTerm: "740i", model: "740i", displayType: "Sedan", catalogPaths: ["a", "b"] },
     null,
     "primitive",
     { typekey: "11eh", family: "G70" },
@@ -74,6 +74,11 @@ describe("BMW model options", () => {
       raw,
     });
     expect(writes[0]).toMatchObject({ expiry: "EX", ttlSeconds: 86400 });
+  });
+
+  test("never uses the base type, which is a typekey, as the family of a model", async () => {
+    const options = fixture({ discover: async () => ({ availableFilters: {}, typekeys: [{ typekey: "21EH", baseType: "21EH", displayTerm: "X5" }], raw: {} }) });
+    expect((await options.useCase({ language: "en-GB", manufacturer: "BMW", modelSeries: "5" })).models).toEqual([]);
   });
 
   test("prefers the filtered developmentCode over BMW baseType when creating a family", async () => {

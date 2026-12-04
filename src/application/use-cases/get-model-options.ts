@@ -78,7 +78,7 @@ export function createModelOptionsUseCase(dependencies: ModelOptionsDependencies
       if (!value || typeof value !== "object" || Array.isArray(value)) return [];
       const record = value as Record<string, unknown>;
       const typekey = record.typekey ?? record.typeCode;
-      const family = query.developmentCode ?? record.developmentCode ?? record.family ?? record.baseType;
+      const family = query.developmentCode ?? record.developmentCode ?? record.family;
       if (typeof typekey !== "string" || !/^[A-Z0-9]{4}$/.test(typekey) || typeof family !== "string" || !/^[A-Z0-9]+$/.test(family)) return [];
       const labelValue = record.displayTerm ?? record.model;
       const model = typeof record.model === "string" && record.model ? record.model : undefined;

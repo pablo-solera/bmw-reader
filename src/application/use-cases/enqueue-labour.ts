@@ -43,16 +43,15 @@ export async function enqueueLabourUseCase(input: EnqueueLabourRequest, dependen
   const pathsToClaim = pendingEntries.map((_entry, index) => typekeyPathForJob(pendingInput, index)).filter((path): path is string => Boolean(path));
   const newClaims = pathsToClaim.length ? await dependencies.claimTypekeyPaths(requestId, pendingInput) : [];
   const claimedPaths = [...(previousState?.typekeyPaths ?? []), ...newClaims];
-  if (await dependencies.isCancelling(requestId)) {
-    if (newClaims.length) await dependencies.releaseTypekeyPaths(requestId, newClaims);
-    throw new ConflictError("This labour request is being cancelled and cannot be re-enqueued");
-  }
-  if (previousState?.queueJobId) {
-    const existing = await dependencies.queue.getJob(previousState.queueJobId);
-    if (existing && isQueueJobPending(await existing.getState())) {
-      if (newClaims.length) await dependencies.releaseTypekeyPaths(requestId, newClaims);
-      throw new ConflictError("Extraction already has a queued or active job");
+  try {
+    if (await dependencies.isCancelling(requestId)) throw new ConflictError("This labour request is being cancelled and cannot be re-enqueued");
+    if (previousState?.queueJobId) {
+      const existing = await dependencies.queue.getJob(previousState.queueJobId);
+      if (existing && isQueueJobPending(await existing.getState())) throw new ConflictError("Extraction already has a queued or active job");
     }
+  } catch (error) {
+    if (newClaims.length) await dependencies.releaseTypekeyPaths(requestId, newClaims).catch(() => undefined);
+    throw error;
   }
 
   const now = dependencies.now().toISOString();
@@ -83,13 +82,15 @@ export async function enqueueLabourUseCase(input: EnqueueLabourRequest, dependen
   const runId = dependencies.newId();
   const jobId = createLabourTypekeyJobId(requestId, runId, resumeAt);
   initial.queueJobId = jobId;
-  await dependencies.saveState(initial, true);
+  let saved = false;
   try {
+    await dependencies.saveState(initial, true);
+    saved = true;
     const typekeyPaths = normalizedInput.typekeys.map((_entry, index) => typekeyPathForJob(normalizedInput, index)).filter((path): path is string => Boolean(path));
     await dependencies.queue.enqueue({ requestId, input: normalizedInput, index: resumeAt, runId, replacementAttempt, typekeyPaths }, jobId);
   } catch (error) {
-    await dependencies.deleteState(requestId);
-    if (newClaims.length) await dependencies.releaseTypekeyPaths(requestId, newClaims);
+    if (saved) await dependencies.deleteState(requestId).catch(() => undefined);
+    if (newClaims.length) await dependencies.releaseTypekeyPaths(requestId, newClaims).catch(() => undefined);
     throw error;
   }
   return requestId;

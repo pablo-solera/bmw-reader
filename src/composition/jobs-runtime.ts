@@ -5,7 +5,7 @@ import { createRedisTypekeyLocks } from "../infrastructure/redis/typekey-locks.j
 import { createRedisLabourStateStore } from "../infrastructure/redis/labour-state-store.js";
 import { createPausedJobs } from "../infrastructure/redis/labour-runtime-state.js";
 import { createCancellationFlags, createRunHeartbeat } from "@pablosla/core-reader/infrastructure/redis/run-state";
-import type { AppConfig } from "../config.js";
+import { storageIdentity, type AppConfig } from "../config.js";
 import type { WorkerLock } from "@pablosla/core-reader/infrastructure/redis/worker-lock";
 import type { BmwClient, BmwClientOverrides } from "../infrastructure/bmw/client.js";
 import { createFetchTypekey } from "../application/use-cases/fetch-typekey.js";
@@ -55,7 +55,7 @@ const JOB_CONCURRENCY = 1;
 
 const labourStore = createRedisLabourStateStore(redis, config.STATE_TTL_SECONDS);
 const labourIndex = labourStore.index;
-const typekeyLocks = createRedisTypekeyLocks(redis, config.S3_BUCKET, config.STATE_TTL_SECONDS);
+const typekeyLocks = createRedisTypekeyLocks(redis, storageIdentity(config), config.STATE_TTL_SECONDS);
 const fetchTypekey = createFetchTypekey({ ...objectStorage, progressStore, settings: config });
 let workerShuttingDown = false;
 let activeWorker: Worker | undefined;

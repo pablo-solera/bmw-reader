@@ -39,6 +39,32 @@ function dependencies(result: TypekeyDownloadResult, calls: string[], shuttingDo
 }
 
 describe("process labour typekey use case", () => {
+  it("keeps downloading when saving progress fails", async () => {
+    const calls: string[] = [];
+    const deps = dependencies({ hgs: 3, awSheetOIDs: 2, completedAwSheetOIDs: 2, remainingAwSheetOIDs: 0 }, calls);
+    const update = deps.state.update;
+    deps.state.update = async (id, patch, ifMatches) => {
+      if (String(patch.stage).endsWith("aw-sheet-details")) throw new Error("redis blip");
+      return update(id, patch, ifMatches);
+    };
+    const result = await processLabourTypekeyUseCase({ attemptsMade: 0, attempts: 2, id: "current-job" }, "request-id", input, 0, "run-id", false, deps);
+    expect(result).toMatchObject({ kind: "typekey", typekey: "11EH" });
+    expect(calls).toContain("error:progress_update_failed");
+  });
+
+  it("does not run again a request that already ended", async () => {
+    for (const status of ["cancelled", "completed"] as const) {
+      const calls: string[] = [];
+      const deps = dependencies({ hgs: 1, awSheetOIDs: 1, completedAwSheetOIDs: 1, remainingAwSheetOIDs: 0 }, calls);
+      deps.state.get = async () => ({ ...state, status });
+      deps.download = async () => { calls.push("download"); throw new Error("must not download"); };
+      const result = await processLabourTypekeyUseCase({ attemptsMade: 0, attempts: 2, id: "current-job" }, "request-id", input, 0, "run-id", false, deps);
+      expect(result).toMatchObject({ kind: "skipped", status });
+      expect(calls).not.toContain("download");
+      expect(calls.some(call => call.startsWith("state:"))).toBe(false);
+    }
+  });
+
   it("persists progress and pauses cleanly during worker shutdown", async () => {
     const calls: string[] = [];
     const result = await processLabourTypekeyUseCase(

@@ -56,6 +56,18 @@ describe("enqueue labour use case", () => {
     expect(calls.map(call => call.kind)).toEqual(["claim", "save", "delete", "release"]);
   });
 
+  it("releases the claims when saving the state fails, without deleting a state that was never saved", async () => {
+    const { dependencies, calls } = fixture({ saveState: async () => { throw new Error("redis down"); } });
+    await expect(enqueueLabourUseCase(input, dependencies, 0, "request-id")).rejects.toThrow("redis down");
+    expect(calls.map(call => call.kind)).toEqual(["claim", "release"]);
+  });
+
+  it("releases the claims when the checks after claiming fail", async () => {
+    const { dependencies, calls } = fixture({ isCancelling: async () => { throw new Error("redis down"); } });
+    await expect(enqueueLabourUseCase(input, dependencies, 0, "request-id")).rejects.toThrow("redis down");
+    expect(calls.map(call => call.kind)).toEqual(["claim", "release"]);
+  });
+
   it("rejects duplicate request IDs and releases newly claimed paths", async () => {
     const { dependencies, calls, setState } = fixture();
     setState({ requestId: "request-id", status: "queued", stage: "queued", progress: 0, createdAt: "now", updatedAt: "now" });
@@ -176,5 +188,49 @@ describe("resume labour use case", () => {
       clearPaused: async () => undefined,
       newId: () => "run",
     }, true)).rejects.toThrow("Force resume is disabled while a worker is active");
+  });
+
+  const failed: LabourState = {
+    requestId: "request-id", status: "failed", stage: "failed", progress: 20, queueJobId: "old-job", typekeyPaths: [],
+    input: { manufacturer: "BMW", series: "7", family: "G70", edition: "20261009", language: "en-GB" },
+    typekeySummary: { typekeys: [{ typekey: "11EH", series: "7", family: "G70", hgs: 0, awSheetOIDs: 0, completedAwSheetOIDs: 0, remainingAwSheetOIDs: 0 }], date: "20261009" },
+    createdAt: "now", updatedAt: "now",
+  };
+  function resumeFixture(over: Partial<Parameters<typeof resumeLabourUseCase>[1]> = {}) {
+    const events: string[] = [];
+    const guards: Array<Partial<LabourState> | undefined> = [];
+    const dependencies: Parameters<typeof resumeLabourUseCase>[1] = {
+      getState: async () => failed,
+      updateState: async (_id, patch, ifMatches) => { events.push(`update:${String(patch.status)}`); guards.push(ifMatches); return { ...failed, ...patch }; },
+      isHeartbeatAlive: async () => false,
+      workerIsActive: async () => false,
+      workerShuttingDown: () => false,
+      queue: { getJob: async () => null, enqueue: async (_data, jobId) => { events.push("enqueue"); return { id: jobId }; } },
+      queueName: "bmw-labour-typekeys",
+      claimTypekeyPaths: async () => { events.push("claim"); return ["BMW/BMW/labour/7/G70/20261009/11EH"]; },
+      releaseTypekeyPaths: async () => { events.push("release"); },
+      clearPaused: async () => { events.push("clearPaused"); },
+      newId: () => "new-run",
+      ...over,
+    };
+    return { dependencies, events, guards };
+  }
+
+  it("resumes only when the state is still the one it read", async () => {
+    const { dependencies, guards } = resumeFixture();
+    await resumeLabourUseCase("request-id", dependencies);
+    expect(guards[0]).toEqual({ status: "failed", queueJobId: "old-job" });
+  });
+
+  it("a second concurrent resume loses: it releases its claims and enqueues nothing", async () => {
+    const { dependencies, events } = resumeFixture({ updateState: async () => null });
+    await expect(resumeLabourUseCase("request-id", dependencies)).rejects.toThrow("changed while it was being resumed");
+    expect(events).toEqual(["claim", "release"]);
+  });
+
+  it("releases the claims and restores the state when something fails after the state changed", async () => {
+    const { dependencies, events } = resumeFixture({ clearPaused: async () => { throw new Error("redis down"); } });
+    await expect(resumeLabourUseCase("request-id", dependencies)).rejects.toThrow("redis down");
+    expect(events).toEqual(["claim", "update:queued", "update:failed", "release"]);
   });
 });
