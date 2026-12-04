@@ -51,7 +51,8 @@ export class RedisTypekeyProgressStore implements TypekeyProgressStore {
   async initialize(path: string, request: { requestId: string; axCode?: string; edition?: string; language: string; forceRestart?: boolean }): Promise<TypekeyProgressMeta> {
     const keys = typekeyProgressKeys(path, this.bucket);
     const startedAt = new Date().toISOString();
-    await this.client.eval(initializeScript, 3, keys.completed, keys.failed, keys.meta, startedAt, path, request.requestId, request.axCode ?? "", request.edition ?? "", request.language, request.forceRestart ? "1" : "0", this.ttlSeconds);
+    // The order is the one the script reads: ARGV[5] is the restart flag, ARGV[6] the edition and ARGV[7] the language.
+    await this.client.eval(initializeScript, 3, keys.completed, keys.failed, keys.meta, startedAt, path, request.requestId, request.axCode ?? "", request.forceRestart ? "1" : "0", request.edition ?? "", request.language, this.ttlSeconds);
     return this.metadata(path);
   }
 

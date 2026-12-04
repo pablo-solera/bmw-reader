@@ -25,6 +25,23 @@ async function cancelAndWait(requestId: string) {
   throw new Error(`Cancellation cleanup did not finish for ${requestId}`);
 }
 
+describe("typekey progress in Redis", () => {
+  test("initialize saves the edition and the language the script is given, and a forced restart clears a cancellation marker", async () => {
+    const { RedisTypekeyProgressStore } = await import("../../src/infrastructure/redis/typekey-progress-store.js");
+    const store = new RedisTypekeyProgressStore(redis, 60, `it-${randomUUID()}`, "en-GB");
+    const path = `BMW/BMW/labour/7/G70/20261201/${randomUUID().slice(0, 4)}`;
+    const meta = await store.initialize(path, { requestId: "r1", axCode: "AX1", edition: "E1", language: "de-DE" });
+    expect(meta).toMatchObject({ requestId: "r1", language: "de-DE", edition: "E1", axCode: "AX1" });
+    await store.recordIncompleteFailure(path, "r1", "cancelled earlier");
+    expect(await store.cancellationMarker(path)).toMatchObject({ cancelledByRequestId: "r1" });
+    await store.initialize(path, { requestId: "r2", language: "de-DE", forceRestart: false });
+    expect(await store.cancellationMarker(path)).toMatchObject({ cancelledByRequestId: "r1" });
+    await store.initialize(path, { requestId: "r2", language: "de-DE", forceRestart: true });
+    expect(await store.cancellationMarker(path)).toBeNull();
+    await store.clear(path);
+  });
+});
+
 describe("Redis and RustFS characterization", () => {
   test("stores and deletes an S3 object under the BMW typekey layout", async () => {
     const requestMarker = randomUUID();

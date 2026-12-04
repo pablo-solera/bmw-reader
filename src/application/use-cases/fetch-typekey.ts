@@ -98,7 +98,8 @@ async function fetchTypekey({
     await progressStore.clear(relativeRoot);
   }
   const progress = await progressStore.initialize(relativeRoot, { requestId, axCode: input.axCode, edition: input.edition, language: requestLanguage, forceRestart });
-  if (progress.language && progress.language !== requestLanguage) {
+  // Progress saved by earlier versions holds a flag ("0"/"1") where the language should be: only a real language counts.
+  if (/^[A-Za-z]{2}(-[A-Za-z]{2})?$/.test(progress.language ?? "") && progress.language !== requestLanguage) {
     throw new ConflictError(`Typekey ${typekey} has a partial extraction in ${progress.language}; finish it in that language before requesting ${requestLanguage}`, { typekey, extractedLanguage: progress.language, requestedLanguage: requestLanguage });
   }
   const canResume = resume;
