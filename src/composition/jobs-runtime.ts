@@ -31,6 +31,9 @@ import { LABOUR_QUEUE_NAME } from "../infrastructure/bullmq/labour-queue-policy.
 import { createBullMqLabourQueue } from "../infrastructure/bullmq/labour-queue.js";
 import { createLabourTypekeyJobId } from "../domain/labour/labour-job-id.js";
 import { createLabourTypekeyProcessor } from "./labour-typekey-processor.js";
+import { createLabourArchiveService } from "./labour-archive.js";
+import { createWorkerLiveness } from "./worker-liveness.js";
+import { createCancellationFinalizer } from "./cancellation-finalizer.js";
 import type { TypekeyAvailabilityService } from "./typekey-availability.js";
 export type JobsRuntimeDependencies = {
   settings: AppConfig;
@@ -107,74 +110,13 @@ async function listLabours(filters: LabourListFilters = {}, cursor?: string, cou
   });
 }
 
-async function createLabourArchive(requestId: string) {
-  const current = await state(requestId);
-  if (!current || !current.input || !current.typekeySummary) {
-    throw new NotFoundError("Completed labour extraction not found", { requestId });
-  }
-  if (current.status !== "completed") throw new NotReadyError("Labour extraction archive is not ready", { requestId, status: current.status });
-
-  const labourInput: LabourInput = {
-    ...current.input,
-    date: current.typekeySummary.date,
-    typekeys: current.typekeySummary.typekeys.map(({ typekey, series, family, model }) => ({ typekey, series, family, ...(model ? { model } : {}) })),
-  };
-  const paths = current.typekeySummary.typekeys.flatMap((_entry, index) => {
-    const path = typekeyPathForJob(labourInput, index);
-    return path ? [objectStorage.objectKey(...path.split("/"))] : [];
-  });
-  const archive = await createArchiveStream(objectStorage, paths, config.S3_PREFIX);
-  if (!archive) throw new NotReadyError("Labour extraction has no downloadable artifacts", { requestId });
-  return archive;
-}
+const createLabourArchive = createLabourArchiveService({ state, objectStorage, s3Prefix: config.S3_PREFIX });
 
 async function readyCheck() {
   await workerLock.assertAlive(redis);
 }
 
-async function cleanupCancelledLabour(requestId: string, input: LabourInput) {
-  try {
-    return await cleanupCancelledLabourUseCase(requestId, input, {
-      hasCompletionMarker: async (path, typekey) => {
-        const prefix = objectStorage.objectKey(...path.split("/"));
-        return Boolean(await objectStorage.getJsonIfExists(`${prefix}/${typekey}_completed.json`));
-      },
-      getOwnedLockHashes: async id => new Set(await redis.smembers(bmwKey("typekey-lock-owners", id))),
-      isOwnedPath: (path, hashes) => hashes.has(typekeyLocks.hashPath(path)),
-      deletePrefix: path => objectStorage.deletePrefix(objectStorage.objectKey(...path.split("/"))),
-      clearProgress: path => progressStore.clear(path),
-      releasePaths: typekeyLocks.release,
-      recordIncompleteFailure: (path, id, message) => progressStore.recordIncompleteFailure(path, id, message),
-      warn: (event, details) => logger.error(event, details),
-    });
-  } finally {
-    await coreCancellationFlags.clear(requestId);
-  }
-}
-
-async function finalizeCancelledJob(requestId: string, current: LabourState) {
-  const lockKey = bmwKey("labour", requestId, "cancel-cleanup-lock");
-  const lockToken = randomUUID();
-  if (await redis.set(lockKey, lockToken, "PX", 15 * 60 * 1000, "NX") !== "OK") {
-    for (let attempt = 0; attempt < 100; attempt++) {
-      const latest = await state(requestId);
-      if (latest?.status === "cancelled") return { cleanup: [], cleanupError: latest.error };
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    throw new Error(`Timed out waiting for cancellation cleanup for ${requestId}`);
-  }
-  try {
-    return await finalizeCancelledLabourUseCase(requestId, current, {
-      updateState,
-      cleanup: cleanupCancelledLabour,
-      clearPaused: pausedJobs.remove,
-      clearCancellationState: cancellationFlags.clear,
-      log: logger.info,
-    });
-  } finally {
-    await redis.eval("if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end", 1, lockKey, lockToken);
-  }
-}
+const finalizeCancelledJob = createCancellationFinalizer({ redis, objectStorage, progressStore, typekeyLocks, state, updateState, pausedJobs, coreCancellationFlags, cancellationFlags, logger });
 
 async function cancelLabour(requestId: string) {
   return cancelLabourUseCase(requestId, {
@@ -245,7 +187,7 @@ const processLabourTypekey = createLabourTypekeyProcessor({
 
 async function createLabourWorker() {
   activeWorker = await createBullMqWorker(LABOUR_QUEUE_NAME, processLabourTypekey, {
-    ...connection, concurrency: JOB_CONCURRENCY, stalledInterval: 15000, lockDuration: 60000, maxStalledCount: 100,
+    ...connection, concurrency: JOB_CONCURRENCY, stalledInterval: 15000, lockDuration: 60000, maxStalledCount: 1,
   });
   return activeWorker;
 }
@@ -292,29 +234,7 @@ async function recoverCancelledLabours() {
   });
 }
 
-let workerLivenessCache: { expiresAt: number; value: Awaited<ReturnType<typeof readWorkerLiveness>> } | undefined;
-let workerLivenessInFlight: Promise<Awaited<ReturnType<typeof readWorkerLiveness>>> | undefined;
-async function readWorkerLiveness() {
-  const [heartbeat, ttl, queueCounts] = await Promise.all([
-    redis.get(workerLock.heartbeatKey), redis.pttl(workerLock.heartbeatKey),
-    labourQueue.getJobCounts("active", "waiting", "delayed", "failed", "completed"),
-  ]);
-  return { alive: ttl > 0, concurrency: JOB_CONCURRENCY, heartbeat: heartbeat ? new Date(Number(heartbeat)).toISOString() : null, ttlMs: ttl > 0 ? ttl : null, queue: LABOUR_QUEUE_NAME, queueCounts };
-}
-
-async function workerLiveness() {
-  if (workerLivenessCache && workerLivenessCache.expiresAt > Date.now()) return workerLivenessCache.value;
-  if (workerLivenessInFlight) return workerLivenessInFlight;
-  const request = readWorkerLiveness();
-  workerLivenessInFlight = request;
-  try {
-    const value = await request;
-    workerLivenessCache = { value, expiresAt: Date.now() + 1000 };
-    return value;
-  } finally {
-    if (workerLivenessInFlight === request) workerLivenessInFlight = undefined;
-  }
-}
+const workerLiveness = createWorkerLiveness({ redis, workerLock, labourQueue, concurrency: JOB_CONCURRENCY });
 
 async function isLabourStalled(requestId: string, currentState?: LabourState) {
   const current = currentState ?? await state(requestId);
