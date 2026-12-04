@@ -46,10 +46,39 @@ describe("typekey availability check", () => {
     expect(calls).toEqual([]);
   });
 
-  test("does not cache empty catalogs from BMW 404 responses", async () => {
+  test("a catalogue with nothing to extract is unavailable and is never cached", async () => {
+    for (const [catalog, reason] of [[[], "empty"], [{ error: "x" }, "not-a-list"], [[{ id: "1", text: "no number" }], "no-parts-groups"]] as const) {
+      const cache = memoryCache();
+      expect(await checkTypekeyAvailability("0000", "en-GB", { cache, fetchCatalog: async () => catalog }), reason).toBe("unavailable");
+      expect(cache.catalogs.size).toBe(0);
+      expect(cache.unavailable.size).toBe(0);
+    }
+  });
+
+  test("ignores a cached catalogue that has nothing to extract and asks BMW again", async () => {
     const cache = memoryCache();
-    expect(await checkTypekeyAvailability("0000", "en-GB", { cache, fetchCatalog: async () => [] })).toBe("available");
-    expect(cache.catalogs.size).toBe(0);
+    await cache.setCatalog("0000", "en-GB", {});
+    let calls = 0;
+    expect(await checkTypekeyAvailability("0000", "en-GB", { cache, fetchCatalog: async () => { calls++; return [{ id: "1", number: "01" }]; } })).toBe("available");
+    expect(calls).toBe(1);
+  });
+
+  test("warns that no data will be extracted when a typekey has no catalogue entries", async () => {
+    const dependencies = { cache: memoryCache(), fetchCatalog: async (typekey: string) => typekey === "5991" || typekey === "3T73" ? [] : [{ id: "1", number: "01" }] };
+    const error = await assertTypekeysAvailable(["31EX", "5991", "3T73"], "en-GB", dependencies).catch(value => value);
+    expect(error).toBeInstanceOf(NotAvailableError);
+    expect(error).toMatchObject({
+      code: "NOT_AVAILABLE",
+      message: "Typekeys 5991, 3T73 no tienen entradas en el catálogo de BMW Flat Rates: no se extraerá ningún dato",
+      details: { typekeys: [{ typekey: "5991", code: "EMPTY_CATALOG" }, { typekey: "3T73", code: "EMPTY_CATALOG" }] },
+    });
+    await expect(assertTypekeysAvailable(["5991"], "en-GB", dependencies)).rejects.toThrow("Typekey 5991 no tiene entradas en el catálogo de BMW Flat Rates: no se extraerá ningún dato");
+  });
+
+  test("reports unavailable and empty typekeys together", async () => {
+    const dependencies = { cache: memoryCache(), fetchCatalog: async (typekey: string) => { if (typekey === "YM13") throw new TypekeyUnavailableError(typekey); return []; } };
+    const error = await assertTypekeysAvailable(["YM13", "5991"], "en-GB", dependencies).catch(value => value);
+    expect(error.message).toBe("Typekey YM13 no disponible en BMW Flat Rates (CGWATB0085). Typekey 5991 no tiene entradas en el catálogo de BMW Flat Rates: no se extraerá ningún dato");
   });
 
   test("keeps working when the cache itself fails", async () => {
@@ -57,14 +86,14 @@ describe("typekey availability check", () => {
       getCatalog: async () => { throw new Error("redis down"); }, setCatalog: async () => { throw new Error("redis down"); },
       isUnavailable: async () => { throw new Error("redis down"); }, markUnavailable: async () => { throw new Error("redis down"); },
     };
-    expect(await checkTypekeyAvailability("6J92", "en-GB", { cache: broken, fetchCatalog: async () => [{ id: "1" }] })).toBe("available");
+    expect(await checkTypekeyAvailability("6J92", "en-GB", { cache: broken, fetchCatalog: async () => [{ id: "1", number: "01" }] })).toBe("available");
     expect(await checkTypekeyAvailability("YM13", "en-GB", { cache: broken, fetchCatalog: async () => { throw new TypekeyUnavailableError("YM13"); } })).toBe("unavailable");
   });
 
   test("rejects with a NOT_AVAILABLE error listing only the unavailable typekeys", async () => {
     const dependencies = {
       cache: memoryCache(),
-      fetchCatalog: async (typekey: string) => { if (["YM13", "6J02"].includes(typekey)) throw new TypekeyUnavailableError(typekey); return [{ id: "1" }]; },
+      fetchCatalog: async (typekey: string) => { if (["YM13", "6J02"].includes(typekey)) throw new TypekeyUnavailableError(typekey); return [{ id: "1", number: "01" }]; },
     };
     const error = await assertTypekeysAvailable(["6J92", "YM13", "6J02", "YM13"], "en-GB", dependencies).catch(value => value);
     expect(error).toBeInstanceOf(NotAvailableError);
@@ -79,14 +108,14 @@ describe("typekey availability check", () => {
 
   test("lets the worker reuse a cached catalog instead of calling BMW again", async () => {
     const cache = memoryCache();
-    await cache.setCatalog("6J92", "en-GB", [{ id: "cached" }]);
+    await cache.setCatalog("6J92", "en-GB", [{ id: "cached", number: "01" }]);
     let bmwCalls = 0;
     const api = withCachedCatalog({
-      catalog: async () => { bmwCalls++; return [{ id: "fresh" }]; },
+      catalog: async () => { bmwCalls++; return [{ id: "fresh", number: "01" }]; },
       flatRates: async () => [], inklusivPositionen: async () => [], umfasstTexte: async () => [],
     }, cache, "en-GB");
-    expect(await api.catalog("6J92")).toEqual([{ id: "cached" }]);
-    expect(await api.catalog("YM01")).toEqual([{ id: "fresh" }]);
+    expect(await api.catalog("6J92")).toEqual([{ id: "cached", number: "01" }]);
+    expect(await api.catalog("YM01")).toEqual([{ id: "fresh", number: "01" }]);
     expect(bmwCalls).toBe(1);
   });
 

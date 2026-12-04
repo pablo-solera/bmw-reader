@@ -1,3 +1,4 @@
+import type { CatalogProblem } from "../../domain/labour/errors.js";
 export type CatalogEntry = { id: string; number: string; text: string; entries?: CatalogEntry[] };
 export type Flatrate = { awSheetOID?: string };
 export type FlatrateGroup = {
@@ -27,6 +28,13 @@ export function catalogHgNumbers(catalog: CatalogEntry[]): string[] {
     const hg = String(number);
     return /^[A-Za-z0-9_-]+$/.test(hg) ? [hg] : [];
   }))];
+}
+
+/** Why a catalogue gives nothing to extract, or undefined when it has at least one valid parts group. */
+export function catalogProblem(value: unknown): CatalogProblem | undefined {
+  if (!Array.isArray(value)) return "not-a-list";
+  if (value.length === 0) return "empty";
+  return catalogHgNumbers(catalogItems(value)).length ? undefined : "no-parts-groups";
 }
 
 export function flatrateGroups(value: unknown): FlatrateGroup[] {
